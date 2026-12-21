@@ -1,65 +1,67 @@
 # ReAct 循环与输出解析架构
 
-本文档说明 `ReActAgent` 的核心执行循环、模型输出解析管道、协议回注规则及异常恢复机制。
+本文档说明无状态函数 `runAgentLoop` 的执行循环与异常处理方式，并列出模型输出解析流程和协议回注规则。
 
 源码位置：`src/core/react-loop.ts`、`src/core/prompt.ts`、`src/llm/client.ts`、`src/llm/parser.ts`、`src/trace/logger.ts`
 
 ## 一、单次请求执行时序
 
-一次 `agent.run(userInput)` 在单次调用内循环执行「推理 → 行动 → 观察」，直到模型输出最终答案、触及最大步数或发生接口异常。
+一次 `runAgentLoop(params)` 基于传入的 `messages` 副本循环执行「推理 → 行动 → 观察」，直到模型输出最终答案、触及最大步数或发生接口异常，不原地修改调用方数组。
 
 ```mermaid
 sequenceDiagram
-    actor User as 用户
-    participant Agent as ReActAgent
+    actor Caller as 调用方 (SessionManager)
+    participant Loop as runAgentLoop
     participant LLM as LLMClient (OpenAIAdapter)
     participant Parser as parseModelOutput
     participant Reg as ToolRegistry
     participant Trace as TraceLogger
 
-    User->>Agent: run(userInput)
-    Agent->>Agent: 写入 user 消息并记录 turnStartIndex
-    Agent->>Trace: run_start
+    Caller->>Loop: runAgentLoop(messages, userInput, ...)
+    Loop->>Loop: 拷贝 messages 并写入 user 消息
+    Loop->>Trace: run_start
 
     loop step = 1 .. maxSteps
-        Agent->>Trace: llm_request
-        Agent->>LLM: chat(messages, tools)
-        LLM-->>Agent: RawLLMResponse
-        Agent->>Parser: parseModelOutput(raw)
-        Parser-->>Agent: ParsedModelOutput
-        Agent->>Trace: llm_response
+        Loop->>Loop: 执行可选 transformContext(working)
+        Loop->>Trace: llm_request
+        Loop->>LLM: chat(requestMessages, tools)
+        LLM-->>Loop: RawLLMResponse
+        Loop->>Parser: parseModelOutput(raw)
+        Parser-->>Loop: ParsedModelOutput
+        Loop->>Trace: llm_response
 
         alt kind == final_answer
-            Agent->>Agent: 写入 assistant 最终回复
-            Agent->>Trace: run_complete
-            Agent-->>User: AgentRunResult (completed)
+            Loop->>Loop: 写入 assistant 最终回复
+            Loop->>Trace: run_complete
+            Loop-->>Caller: AgentRunResult (messages + newMessages)
         else kind == tool_call
-            Agent->>Agent: 写入 assistant 行动消息
+            Loop->>Loop: 写入 assistant 行动消息
             loop 遍历本步 toolCalls
-                Agent->>Trace: tool_call
-                Agent->>Reg: execute(call, sessionId, step)
-                Reg-->>Agent: ToolResult (ok 或结构化错误)
-                Agent->>Trace: tool_result
+                Loop->>Trace: tool_call
+                Loop->>Reg: execute(call, sessionId, step)
+                Reg-->>Loop: ToolResult (ok 或结构化错误)
+                Loop->>Trace: tool_result
             end
-            Agent->>Agent: 按协议回注 Observation 到 messages
+            Loop->>Loop: 按协议回注 Observation 到 working
         end
     end
 
-    Agent->>Agent: 写入安全中止 assistant 消息
-    Agent->>Trace: max_steps_reached
-    Agent-->>User: AgentRunResult (max_steps_exceeded)
+    Loop->>Loop: 写入安全中止 assistant 消息
+    Loop->>Trace: max_steps_reached
+    Loop-->>Caller: AgentRunResult (max_steps_exceeded)
 ```
 
 ## 二、主循环状态与异常分支
 
 ```mermaid
 flowchart TD
-    START["Step 1: 写入 user 消息并记录 turnStartIndex"] --> LOOP{"step <= maxSteps ?"}
+    START["Step 1: 拷贝 messages 并写入 user 消息"] --> LOOP{"step <= maxSteps ?"}
     LOOP -- 否 --> MAX["写入上限中止 assistant 消息"]
     MAX --> RET_MAX["返回 status = max_steps_exceeded"]
 
-    LOOP -- 是 --> CALL_LLM["Step 2: 调用 llm.chat"]
-    CALL_LLM -- 抛出异常 --> ROLLBACK["回滚 messages 至 turnStartIndex"]
+    LOOP -- 是 --> CTX["可选 transformContext(working)"]
+    CTX --> CALL_LLM["Step 2: 调用 llm.chat"]
+    CALL_LLM -- 抛出异常 --> ROLLBACK["放弃 working，返回未修改的 baseMessages"]
     ROLLBACK --> RET_ERR["记录 error Trace 并返回 status = error"]
 
     CALL_LLM -- 返回响应 --> PARSE["调用 parseModelOutput"]
@@ -80,50 +82,52 @@ flowchart TD
 ### 主循环核心代码骨架
 
 ```ts
-const turnStartIndex = this.messages.length;
-this.messages.push({ role: 'user', content: userInput });
+export async function runAgentLoop(params: AgentLoopParams): Promise<AgentRunResult> {
+  const baseMessages = params.messages?.length
+    ? params.messages.map((m) => ({ ...m }))
+    : createInitialMessages(params.systemPrompt);
+  const working = [...baseMessages];
+  const turnStartIndex = working.length;
+  working.push({ role: 'user', content: params.userInput });
 
-try {
-  for (let step = 1; step <= this.maxSteps; step += 1) {
-    const raw = await this.llm.chat({ messages: this.messages, tools });
-    const parsed = parseModelOutput(raw);
+  try {
+    for (let step = 1; step <= maxSteps; step += 1) {
+      const requestMessages = params.transformContext
+        ? await params.transformContext(working)
+        : working;
+      const raw = await params.llm.chat({ messages: requestMessages, tools });
+      const parsed = parseModelOutput(raw);
 
-    if (parsed.kind === 'final_answer') {
-      this.messages.push({ role: 'assistant', content: parsed.answer, thought: parsed.thought });
-      return this.buildResult('completed', parsed.answer, step, logger.getEvents());
-    }
-
-    this.messages.push({
-      role: 'assistant',
-      content: parsed.content ?? null,
-      thought: parsed.thought,
-      toolCalls: parsed.toolCalls,
-      protocol: parsed.protocol,
-    });
-
-    const results = [];
-    for (const call of parsed.toolCalls) {
-      results.push(await this.registry.execute(call, { sessionId: this.sessionId, step }));
-    }
-
-    if (parsed.protocol === 'native') {
-      for (const r of results) {
-        this.messages.push({ role: 'tool', toolCallId: r.toolCallId, toolName: r.toolName, content: r.content, isError: !r.ok });
+      if (parsed.kind === 'final_answer') {
+        working.push({ role: 'assistant', content: parsed.answer, thought: parsed.thought });
+        return { status: 'completed', answer: parsed.answer, steps: step, sessionId, messages: working, newMessages: working.slice(turnStartIndex), traces };
       }
-    } else {
-      this.messages.push({ role: 'user', content: formatFallbackObservations(results) });
-    }
-  }
 
-  this.messages.push({ role: 'assistant', content: stopAnswer });
-  return this.buildResult('max_steps_exceeded', stopAnswer, executedSteps, logger.getEvents());
-} catch (err) {
-  this.messages.length = turnStartIndex;
-  return this.buildResult('error', `执行失败：${errorMessage}`, executedSteps, logger.getEvents(), errorMessage);
+      working.push({ role: 'assistant', content: parsed.content ?? null, thought: parsed.thought, toolCalls: parsed.toolCalls, protocol: parsed.protocol });
+
+      const results = [];
+      for (const call of parsed.toolCalls) {
+        results.push(await params.registry.execute(call, { sessionId, step }));
+      }
+
+      if (parsed.protocol === 'native') {
+        for (const r of results) {
+          working.push({ role: 'tool', toolCallId: r.toolCallId, toolName: r.toolName, content: r.content, isError: !r.ok });
+        }
+      } else {
+        working.push({ role: 'user', content: formatFallbackObservations(results) });
+      }
+    }
+
+    working.push({ role: 'assistant', content: stopAnswer });
+    return { status: 'max_steps_exceeded', answer: stopAnswer, steps: executedSteps, sessionId, messages: working, newMessages: working.slice(turnStartIndex), traces };
+  } catch (err) {
+    return { status: 'error', answer: `执行失败：${errorMessage}`, steps: executedSteps, sessionId, messages: baseMessages, newMessages: [], traces, error: errorMessage };
+  }
 }
 ```
 
-## 三、LLM 输出解析管道
+## 三、LLM 输出解析流程
 
 `src/llm/parser.ts` 按固定优先级从 `RawLLMResponse` 中剥离思考过程、提取工具调用或确定最终答案。
 
@@ -146,7 +150,7 @@ flowchart LR
 ### 解析关键规则
 
 1. **思考过程隔离**：`reasoning_content`、`reasoning`、`<think>`、`<thought>` 和 `Thought:` 都会归入 `thought`，保存在内部消息与 `TraceEvent` 中供观测，默认不拼接回后续发给模型的 `content`。
-2. **参数容错**：参数字符串为空时解析为 `{}`；JSON 损坏或非对象时不抛异常，写入 `ToolCall.parseError`，交由工具执行层包装为错误 Observation 回传给模型自纠。
+2. **参数容错**：参数字符串为空时解析为 `{}`。JSON 损坏或非对象时不抛异常，写入 `ToolCall.parseError`，交由工具执行层包装为错误 Observation 回传给模型自纠。
 3. **多协议兼容**：优先走 OpenAI 原生 `tool_calls`，同时兜底 `<tool_call>{...}</tool_call>` 和经典 ReAct `Action / Action Input` 文本格式。
 
 ## 四、协议不变量与异常策略
@@ -156,14 +160,14 @@ flowchart LR
 | 原生工具调用（`native`） | 写入 `assistant(toolCalls)` 后逐条写入同 `toolCallId` 的 `role: 'tool'` | 严格满足 OpenAI `tool_calls` 与 `tool` 消息 1-to-1 配对 |
 | 文本兜底调用（`text_fallback`） | 写入普通 `assistant` 后，将结果合并写入 `role: 'user'` 的 `[Observation]` | 避免向 OpenAI 协议发送孤立 `role: 'tool'` 引发 400 错误 |
 | 工具解析、校验或执行失败 | 封装为 `ok: false` 的结果照常回注，循环继续 | 模型可读取报错并在下一轮修正参数 |
-| LLM 接口报错（超时/网络/鉴权） | 将 `this.messages` 回滚至 `turnStartIndex` 并返回 `status = error` | 历史中不残留未闭合对话，支持直接重试 |
+| LLM 接口报错（超时/网络/鉴权） | 放弃工作副本，返回原始 `baseMessages` 且 `newMessages` 为空 | 历史中不残留未闭合对话，支持直接重试 |
 | 触及 `maxSteps` 上限 | 追加一条 `assistant` 中止提示后返回 `status = max_steps_exceeded` | 对话历史合法闭合，防止死循环与无限消耗 Token |
 
 ## 五、Trace 事件序列
 
-单次 `run()` 按执行顺序产出以下事件，可通过构造选项 `onTrace` 实时消费或从 `result.traces` 统一读取：
+单次 `runAgentLoop()` 按执行顺序产出以下事件，可通过参数 `onTrace` 实时消费或从 `result.traces` 统一读取：
 
 1. `run_start`：记录用户输入长度与当前历史长度。
-2. `llm_request` / `llm_response`：记录请求消息数、工具数、决策类型、协议来源、耗时与 Token 用量。
-3. `tool_call` / `tool_result`：记录工具名、入参、解析错误、执行状态、输出摘要与耗时。
+2. `llm_request` / `llm_response`：请求侧记录消息数与工具数。响应侧记录决策类型与协议来源，同时记录耗时和 Token 用量。
+3. `tool_call` / `tool_result`：调用前记录工具名、入参与解析错误。执行后记录状态、输出摘要与耗时。
 4. `run_complete` / `max_steps_reached` / `error`：记录终止状态与原因。

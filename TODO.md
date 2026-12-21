@@ -4,7 +4,7 @@
 
 ### 1. 工具与交互范围（阶段 2 收尾）
 - **交互入口**：当前已提供多 Session 切换 CLI，是否需要额外补一层 HTTP 接口？
-- **工具扩展**：当前内置 `todo`、`calculator`、`weather`（mock），是否再补 `search`（mock）和 `read_docs`（读取本地文档）？
+- **工具扩展**：当前内置 `todo`、`calculator`、`weather`（Open-Meteo 真实查询），是否再补 `search`（mock）和 `read_docs`（读取本地文档）？
 
 ### 2. 架构设计题选题（5 选 5，每模块选 1 题）
 
@@ -26,13 +26,13 @@
 - [x] 接入官方 `openai` SDK（环境变量读取配置、超时与错误包装、可注入测试替身）
 - [x] 实现工具注册机制与 JSON Schema 参数校验（`ToolRegistry`、`validateToolArguments`）
 - [x] 实现 LLM 输出解析逻辑（优先原生 `tool_calls` + 思考字段，兜底 `<tool_call>` 与 ReAct 文本格式）
-- [x] 实现 ReAct 基本循环（输入 → 决策 → 工具调用 → 回注观察 → 继续或结束）
+- [x] 实现无状态 ReAct 基本循环函数 `runAgentLoop`（输入 → 决策 → 工具调用 → 回注观察 → 继续或结束，预留 `transformContext` 钩子）
 - [x] 加入最大轮次限制、工具错误自纠回传与异常回滚
 - [x] 编写整体架构、ReAct 循环与工具设计文档（`docs/architecture.md`、`docs/react-loop.md`、`docs/tools.md`）
 
 ### 阶段 2：工具集完善与多 Session 隔离
-- [x] 实现与 Session 严格 1-to-1 绑定的 `todo` 工具（校验、只读归档与同步销毁），以及 `calculator`、`weather`（mock）
-- [x] 实现 `SessionManager`（多窗口独立对话历史、独立待办状态、并发互斥、关闭冻结、销毁回收与一致性巡检）
+- [x] 实现与 Session 严格 1-to-1 绑定的 `todo` 工具、`calculator` 以及接入 Open-Meteo 真实查询的 `weather` 工具（`WeatherProvider` 接口）
+- [x] 实现 `SessionManager`（隔离多窗口对话历史与待办状态，支持并发互斥、关闭冻结和销毁回收，并提供一致性校验）
 - [x] 升级 CLI 交互入口（支持 `/new`、`/sessions`、`/switch`、`/todos`、`/close`、`/delete`）
 - [x] 编写会话与生命周期专题文档（`docs/session.md`）
 - [ ] 按需补充 `search`（mock）与 `read_docs` 工具
@@ -47,8 +47,8 @@
 ### 阶段 4：测试用例
 - [x] 搭建确定性 `ScriptedLLMClient`，零 API Key 跑通测试
 - [x] 覆盖输出解析测试（原生 `tool_calls`、`reasoning_content`、`<think>`、文本兜底与坏 JSON）
-- [x] 覆盖基本循环测试（直答、多轮链式工具、纯文本兜底、错误自纠、最大轮次、异常回滚、多轮追问）
-- [x] 覆盖多 Session 隔离与生命周期端到端测试（同用户双窗口查天气记待办 / 写周报记待办，切换续聊、并发互斥、关闭冻结、删除回收、防越权校验）
+- [x] 覆盖基本循环测试（包含直答与多轮链式工具，纯文本兜底与错误自纠，以及最大轮次截断、异常回滚和多轮追问）
+- [x] 覆盖多 Session 隔离与生命周期端到端测试（同用户双窗口查天气记待办 / 写周报记待办，覆盖切换续聊与并发互斥，以及关闭冻结、删除回收和防越权校验）
 - [ ] 覆盖纯对话追问与带工具追问的专项边界测试
 - [ ] 覆盖 Context 超长压缩与 Memory 召回测试
 

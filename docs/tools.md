@@ -1,6 +1,8 @@
 # 工具系统设计
 
-本文档说明工具的接口契约、注册校验执行流程、内置工具实现以及新增工具的接入规范。
+本文档说明工具的接口契约、注册校验流程及新增规范。同时给出有状态工具 `todo` 的会话绑定，以及 `weather` 的真实天气查询接口设计。
+
+源码位置：`src/types.ts`、`src/tools/registry.ts`、`src/tools/validator.ts`、`src/tools/todo.ts`、`src/tools/calculator.ts`、`src/tools/weather.ts`、`src/tools/index.ts`
 
 ## 一、工具全生命周期流程
 
@@ -41,7 +43,7 @@ flowchart TD
 核心设计原则有三点：
 
 1. **单一 Schema 真源**：同一份 `parameters` JSON Schema 同时用于向模型声明工具和在本地执行前校验参数。
-2. **失败转为 Observation**：参数解析错误、未知工具、校验失败和运行异常都包装为 `ok = false` 的 `ToolResult` 回传给模型自纠，不中断主循环。
+2. **失败转为 Observation**：参数解析或校验失败，以及未知工具和执行抛错，都会包装为 `ok = false` 的 `ToolResult` 回传给模型自纠，不中断主循环。
 3. **上下文显式透传**：每次执行固定注入 `{ sessionId, step }`，保证有状态工具按会话隔离。
 
 ## 二、核心接口契约
@@ -130,17 +132,36 @@ export class ToolRegistry {
 3. 基础类型与嵌套结构（`string`、`number`、`integer`、`boolean`、`array`、`object`）。
 4. 枚举取值范围（`enum`）与数值上下界（`minimum`、`maximum`）。
 
-## 四、内置工具清单
+## 四、有状态工具设计：`todo` 的会话 1-to-1 绑定与生命周期
 
-源码位置：`src/tools/builtin.ts`
+源码位置：`src/tools/todo.ts`、`src/session/manager.ts`
 
-| 工具名 | 状态作用域 | 参数概要 | 实现要点 |
+默认一个会话严格对应一个 `TodoStore` 分桶（`TodoBucket`），随会话生命周期创建、冻结和销毁。
+
+```mermaid
+stateDiagram-v2
+    [*] --> active: todoStore.createForSession(sessionId)
+    active --> closed: todoStore.closeForSession(sessionId)
+    active --> [*]: todoStore.destroyForSession(sessionId)
+    closed --> [*]: todoStore.destroyForSession(sessionId)
+```
+
+### `TodoStore` 状态与权限约束
+
+| `TodoBucket` 状态 | 读取 (`list`) | 写入 (`add` / `complete` / `remove`) | 触发方式 |
 | --- | --- | --- | --- |
-| `todo` | 与 Session 严格 1-to-1 绑定 | `action` (`add`/`list`/`complete`/`delete`)、`title`、`id`、`status` | 状态由 `TodoStore` 按 `sessionId` 显式建桶、关闭冻结、销毁回收，禁止未注册会话隐式访问（详见 [session.md](session.md)） |
-| `calculator` | 无状态 | `expression` | 手写递归下降算术解析器，支持四则、取余、括号与负数，拦截除零和非法字符 |
-| `weather` | 无状态 | `city` | 内置常见城市模拟数据与默认兜底，支持离线联调 |
+| 未绑定 | 拒绝报错 | 拒绝报错 | 禁止隐式懒建桶 |
+| `active` | 允许 | 允许 | `SessionManager.createSession()` 同步创建 |
+| `closed` | 允许（只读归档） | 拒绝报错 | `SessionManager.closeSession()` 同步冻结 |
+| 已销毁 | 拒绝报错 | 拒绝报错 | `SessionManager.deleteSession()` 同步回收 |
 
-### 有状态工具实现示例（`todo`）
+### 校验与防越权规则
+
+1. **禁止隐式建桶与重复建桶**：未调用 `createForSession(sessionId)` 的会话访问待办直接抛错。重复对同一 `sessionId` 建桶同样拦截。
+2. **禁止模型参数跨会话越权**：`todo` 工具 Schema 不暴露 `sessionId` 且开启 `additionalProperties: false`，执行时仅信任受控的 `ToolExecutionContext.sessionId`。
+3. **运行前检查与一致性校验**：`SessionManager.chat()` 每次运行前核验对应分桶处于 `active`。`SessionManager.verifyConsistency()` 校验会话集合与 `TodoStore` 分桶集合是否严格 1-to-1 且状态一致（无缺桶、无孤儿数据）。
+
+### `todo` 工具实现示例
 
 ```ts
 export function createTodoTool(store: TodoStore): Tool {
@@ -165,20 +186,78 @@ export function createTodoTool(store: TodoStore): Tool {
       if (args.action === 'list') {
         return { action: 'list', sessionId: context.sessionId, items: store.list(context.sessionId) };
       }
-      // complete 与 delete 同样通过 context.sessionId 访问独立分桶
+      // complete 与 delete 同样通过 context.sessionId 访问受控分桶
     },
   };
 }
 ```
 
-## 五、新增工具步骤
+## 五、外部接口型工具设计：`weather` 真实天气查询
+
+源码位置：`src/tools/weather.ts`
+
+天气工具通过独立的 `WeatherProvider` 接口与外部数据源解耦。生产默认接入免 Key 的公开气象接口 `OpenMeteoWeatherProvider`，离线单元测试可注入 `MockWeatherProvider`。
+
+```mermaid
+flowchart LR
+    TOOL["weather Tool"] --> PROV["WeatherProvider.getCurrentWeather(city)"]
+    PROV --> GEO["1. Open-Meteo Geocoding API (中英文城市转经纬度)"]
+    GEO -- "未命中且含 市/区/县 后缀" --> GEO_FB["去掉后缀重试地理编码"]
+    GEO -- "命中坐标" --> FC["2. Open-Meteo Forecast API (拉取实时温度/体感/湿度/风速/WMO码)"]
+    GEO_FB -- "命中坐标" --> FC
+    FC --> MAP["3. describeWmoCode 映射中文天气与出行建议"]
+    MAP --> OUT["返回结构化 WeatherData"]
+```
+
+### `WeatherProvider` 接口定义
+
+```ts
+export interface WeatherData {
+  city: string;
+  region?: string;
+  country?: string;
+  latitude?: number;
+  longitude?: number;
+  condition: string;
+  weatherCode?: number;
+  temperatureC: number;
+  apparentTemperatureC?: number;
+  humidityPercent?: number;
+  windSpeedKmh?: number;
+  advice: string;
+  observedAt?: string;
+  source: string;
+}
+
+export interface WeatherProvider {
+  getCurrentWeather(city: string): Promise<WeatherData>;
+}
+```
+
+关键工程处理：
+
+1. **免密钥真实查询**：默认采用 Open-Meteo 公开地理编码与实时预报接口，无需配置额外 API Key，消除密钥泄漏风险。
+2. **中文后缀回退**：Open-Meteo 地理编码对无后缀城市名（如“广州”）命中率更高，首次查询为空且末尾含 `市/区/县` 时自动去后缀重试一次。
+3. **超时与错误隔离**：通过 `AbortController` 限制单次请求超时（默认 10s），查无此城、超时或非 200 状态均转为清晰错误并由 `ToolRegistry` 封装为 Observation。
+4. **可替换测试替身**：支持注入自定义 `fetchFn` 测试协议解析，或在端到端测试中注入 `MockWeatherProvider` 保持确定性。
+
+## 六、内置工具总表
+
+| 工具名 | 源码位置 | 状态作用域 | 参数概要 | 实现要点 |
+| --- | --- | --- | --- | --- |
+| `todo` | `src/tools/todo.ts` | 与 Session 严格 1-to-1 绑定 | `action`、`title`、`id`、`status` | 按会话显式建桶，关闭时冻结、删除时回收，单工具收敛四种操作 |
+| `calculator` | `src/tools/calculator.ts` | 无状态 | `expression` | 手写递归下降算术解析器，支持四则与取余运算，兼容括号和负数，拦截除零与非法字符 |
+| `weather` | `src/tools/weather.ts` | 无状态（外部 HTTP 接口） | `city` | 通过 `WeatherProvider` 接入 Open-Meteo 真实天气查询，支持超时与后缀回退 |
+
+## 七、新增工具步骤
 
 1. 在 `src/tools/` 下编写工厂函数，返回符合 `Tool` 接口的对象并声明完整 `parameters` Schema。
-2. 若工具需要保存状态，通过外部 Store 注入并在 `execute` 内按 `context.sessionId` 隔离读写。
-3. 在初始化阶段通过 `registry.register(tool)` 注册，主循环与 OpenAI 工具声明会自动生效。
+2. 若工具需要保存会话级状态，通过外部 Store 注入并在 `execute` 内按 `context.sessionId` 强校验读写。
+3. 若工具访问外部网络或服务，先抽离独立 Provider 接口（支持自定义超时与测试替身），再由工具工厂组装。
+4. 在初始化阶段通过 `registry.register(tool)` 注册，主循环与 OpenAI 工具声明会自动生效。
 
-## 六、后续增强项
+## 八、后续增强项
 
 1. **输出长度截断**：在 `ToolRegistry.execute` 统一限制单条输出最大字符数，防止 `read_docs` / `search` 返回大段正文撑爆上下文。
-2. **单工具执行超时**：为 `Tool` 增加可选 `timeoutMs` 与 `AbortSignal`，避免单个慢工具长期阻塞循环。
+2. **统一工具级超时**：为 `Tool` 增加可选 `timeoutMs` 与 `AbortSignal`，由 `ToolRegistry` 统一处理。
 3. **读写并发策略**：为只读工具增加标记，同轮出现多个只读调用时并发执行，写操作保持串行。
