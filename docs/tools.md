@@ -2,7 +2,7 @@
 
 本文档说明工具的接口契约、注册校验流程及新增规范。同时给出有状态工具 `todo` 的会话绑定，以及 `weather` 的真实天气查询接口设计。
 
-源码位置：`src/types.ts`、`src/tools/registry.ts`、`src/tools/validator.ts`、`src/tools/todo.ts`、`src/tools/calculator.ts`、`src/tools/weather.ts`、`src/tools/index.ts`
+源码位置：`src/types/tool.ts`、`src/tools/registry.ts`、`src/tools/validator.ts`、`src/tools/todo.ts`、`src/tools/calculator.ts`、`src/tools/weather.ts`、`src/tools/index.ts`
 
 ## 一、工具全生命周期流程
 
@@ -48,7 +48,7 @@ flowchart TD
 
 ## 二、核心接口契约
 
-源码位置：`src/types.ts`
+源码位置：`src/types/tool.ts`、`src/types/message.ts`
 
 ```ts
 export interface ToolExecutionContext {
@@ -258,6 +258,6 @@ export interface WeatherProvider {
 
 ## 八、后续增强项
 
-1. **输出长度截断**：在 `ToolRegistry.execute` 统一限制单条输出最大字符数，防止 `read_docs` / `search` 返回大段正文撑爆上下文。
-2. **统一工具级超时**：为 `Tool` 增加可选 `timeoutMs` 与 `AbortSignal`，由 `ToolRegistry` 统一处理。
+1. **输出长度截断**：已在 `src/hooks/builtin.ts` 提供 `createToolOutputTruncationHook`，挂载在 `after_tool_call` 自动截断超长输出。
+2. **统一工具级超时**：`ToolExecutionContext` 已透传 `signal?: AbortSignal`，后续可为 `Tool` 增加可选 `timeoutMs` 由 `ToolRegistry` 统一派生超时信号。
 3. **读写并发策略**：为只读工具增加标记，同轮出现多个只读调用时并发执行，写操作保持串行。

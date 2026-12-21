@@ -22,13 +22,14 @@
 
 ### 阶段 1：TS 工程骨架与最小 ReAct 循环
 - [x] 初始化 Git 仓库、TypeScript 工程、`.gitignore`（屏蔽 `.env` 与密钥文件）及 `.env.example`
-- [x] 定义核心数据模型（`Message`、`ToolCall`、`ToolResult`、`ParsedModelOutput`、`TraceEvent`）
+- [x] 按领域拆分类型系统为 `src/types/`（`message`、`tool`、`llm`、`trace`、`hook`、`loop`、`session`）
 - [x] 接入官方 `openai` SDK（环境变量读取配置、超时与错误包装、可注入测试替身）
 - [x] 实现工具注册机制与 JSON Schema 参数校验（`ToolRegistry`、`validateToolArguments`）
 - [x] 实现 LLM 输出解析逻辑（优先原生 `tool_calls` + 思考字段，兜底 `<tool_call>` 与 ReAct 文本格式）
-- [x] 实现无状态 ReAct 基本循环函数 `runAgentLoop`（输入 → 决策 → 工具调用 → 回注观察 → 继续或结束，预留 `transformContext` 钩子）
+- [x] 统一建立 `src/loops/` 目录，实现无状态核心循环 `runCoreLoop`（`core-loop.ts`，含 8 个明确时机、CST-Pilot 风格强打断 Steering 与 Follow-up 排队）
+- [x] 建立独立纯代码 Hook 系统 `src/hooks/`（8 个生命周期时机、4 种上下文放置位置、内置截断/阻断/注入/压缩触发 Hook）
 - [x] 加入最大轮次限制、工具错误自纠回传与异常回滚
-- [x] 编写整体架构、ReAct 循环与工具设计文档（`docs/architecture.md`、`docs/react-loop.md`、`docs/tools.md`）
+- [x] 编写整体架构与专题文档（`architecture.md`、`core-loop.md`、`compaction.md`、`hooks.md`、`session.md`、`tools.md`）
 
 ### 阶段 2：工具集完善与多 Session 隔离
 - [x] 实现与 Session 严格 1-to-1 绑定的 `todo` 工具、`calculator` 以及接入 Open-Meteo 真实查询的 `weather` 工具（`WeatherProvider` 接口）
@@ -38,10 +39,11 @@
 - [ ] 按需补充 `search`（mock）与 `read_docs` 工具
 
 ### 阶段 3：Context 管理、Memory 与可观测性
-- [ ] 明确进入 Context 的信息边界（用户输入、助手回答、工具结果截断与思考过程隔离策略）
-- [ ] 实现 Context 过长时的基础压缩（超阈值触发摘要 + 保留近期原始轮次）
-- [ ] 实现基础 Memory 召回与注入机制（明确召回时机与放置位置）
-- [x] 实现基础工具调用 Trace 与执行日志（`TraceLogger`）
+- [x] 明确进入 Context 的信息边界（工具输出截断 Hook + 思考过程不回拼策略 + 4 种显式 `placement`）
+- [x] 实现独立上下文压缩循环 `src/loops/compaction.ts`（Turn 边界保护、滚动摘要、规则降级）及自动触发 Hook
+- [x] 实现单会话排队（Follow-up）与 CST-Pilot 风格强打断 Steering（LLM 抢占 + 工具跳过补齐协议）
+- [ ] 实现基础 Memory 存储、召回与注入机制（明确召回时机与放置位置）
+- [x] 实现按 `loopName` 区分的结构化 Trace 与执行日志（`TraceLogger`）
 - [ ] 补充 Trace 落盘导出或格式化查看能力
 
 ### 阶段 4：测试用例
@@ -49,8 +51,8 @@
 - [x] 覆盖输出解析测试（原生 `tool_calls`、`reasoning_content`、`<think>`、文本兜底与坏 JSON）
 - [x] 覆盖基本循环测试（包含直答与多轮链式工具，纯文本兜底与错误自纠，以及最大轮次截断、异常回滚和多轮追问）
 - [x] 覆盖多 Session 隔离与生命周期端到端测试（同用户双窗口查天气记待办 / 写周报记待办，覆盖切换续聊与并发互斥，以及关闭冻结、删除回收和防越权校验）
-- [ ] 覆盖纯对话追问与带工具追问的专项边界测试
-- [ ] 覆盖 Context 超长压缩与 Memory 召回测试
+- [x] 覆盖独立 Hook 系统、上下文压缩循环与强打断 Steering / Follow-up 排队专项测试
+- [ ] 覆盖 Memory 跨会话召回与放置位置测试
 
 ### 阶段 5：文档、架构题与提交自检
 - [ ] 讨论并定稿 5 道架构设计题文档
