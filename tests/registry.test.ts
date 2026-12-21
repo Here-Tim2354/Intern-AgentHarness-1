@@ -3,7 +3,7 @@ import {
   TodoStore,
   createDefaultTools,
   evaluateArithmetic,
-} from '../src/tools/builtin.js';
+} from '../src/tools/index.js';
 import { ToolRegistry } from '../src/tools/registry.js';
 
 describe('ToolRegistry', () => {

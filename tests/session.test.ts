@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { SessionManager } from '../src/session/manager.js';
-import { TodoStore, createDefaultTools } from '../src/tools/builtin.js';
+import { TodoStore, createDefaultTools } from '../src/tools/index.js';
 import { ToolRegistry } from '../src/tools/registry.js';
+import { MockWeatherProvider } from '../src/tools/weather.js';
 import { ScriptedLLMClient, type ScriptedTurn } from './fake-llm.js';
 
 function createManager(turns: ScriptedTurn[]) {
   const todoStore = new TodoStore();
-  const { tools } = createDefaultTools(todoStore);
+  const { tools } = createDefaultTools({
+    todoStore,
+    weatherProvider: new MockWeatherProvider(),
+  });
   const registry = new ToolRegistry().registerMany(tools);
   const llm = new ScriptedLLMClient(turns);
   const manager = new SessionManager({

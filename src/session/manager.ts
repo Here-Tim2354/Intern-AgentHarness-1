@@ -1,9 +1,13 @@
-import { ReActAgent } from '../core/react-loop.js';
+import {
+  createInitialMessages,
+  runAgentLoop,
+  type ContextTransformer,
+} from '../core/react-loop.js';
 import {
   TodoStore,
   validateSessionId,
   type TodoItem,
-} from '../tools/builtin.js';
+} from '../tools/todo.js';
 import type { ToolRegistry } from '../tools/registry.js';
 import type { TraceSink } from '../trace/logger.js';
 import type {
@@ -22,6 +26,7 @@ export interface SessionManagerOptions {
   maxSteps?: number;
   temperature?: number;
   onTrace?: TraceSink;
+  transformContext?: ContextTransformer;
 }
 
 export interface CreateSessionOptions {
@@ -37,7 +42,7 @@ export interface SessionConsistencyReport {
 
 interface ManagedSession {
   metadata: SessionMetadata;
-  agent: ReActAgent;
+  messages: Message[];
 }
 
 export class SessionManager {
@@ -48,6 +53,7 @@ export class SessionManager {
   private readonly maxSteps?: number;
   private readonly temperature?: number;
   private readonly onTrace?: TraceSink;
+  private readonly transformContext?: ContextTransformer;
   private readonly sessions = new Map<string, ManagedSession>();
   private sequence = 0;
 
@@ -59,6 +65,7 @@ export class SessionManager {
     this.maxSteps = options.maxSteps;
     this.temperature = options.temperature;
     this.onTrace = options.onTrace;
+    this.transformContext = options.transformContext;
   }
 
   private allocateSessionId(): string {
@@ -85,7 +92,7 @@ export class SessionManager {
     const pendingTodoCount = todos.filter((item) => !item.done).length;
     return {
       metadata: { ...managed.metadata },
-      messageCount: managed.agent.getMessages().length,
+      messageCount: managed.messages.length,
       todoCount: todos.length,
       pendingTodoCount,
     };
@@ -105,19 +112,9 @@ export class SessionManager {
     const title = (options.title ?? id).trim() || id;
     const now = new Date().toISOString();
 
-    // 先创建 1-to-1 绑定的待办列表，再初始化会话；任一步失败则原子回滚
+    // 先创建 1-to-1 绑定的待办列表，再初始化会话纯数据状态；任一步失败则原子回滚
     this.todoStore.createForSession(id);
     try {
-      const agent = new ReActAgent({
-        llm: this.llm,
-        registry: this.registry,
-        sessionId: id,
-        systemPrompt: this.systemPrompt,
-        maxSteps: this.maxSteps,
-        temperature: this.temperature,
-        onTrace: this.onTrace,
-      });
-
       const metadata: SessionMetadata = {
         id,
         userId,
@@ -127,7 +124,10 @@ export class SessionManager {
         updatedAt: now,
       };
 
-      this.sessions.set(id, { metadata, agent });
+      this.sessions.set(id, {
+        metadata,
+        messages: createInitialMessages(this.systemPrompt),
+      });
       return { ...metadata };
     } catch (err) {
       if (this.todoStore.hasSession(id)) {
@@ -152,7 +152,7 @@ export class SessionManager {
   }
 
   getMessages(sessionId: string): Message[] {
-    return this.requireSession(sessionId).agent.getMessages();
+    return this.requireSession(sessionId).messages.map((m) => ({ ...m }));
   }
 
   getTodos(sessionId: string, status: 'all' | 'pending' | 'done' = 'all'): TodoItem[] {
@@ -162,7 +162,7 @@ export class SessionManager {
 
   async chat(sessionId: string, userInput: string): Promise<AgentRunResult> {
     const managed = this.requireSession(sessionId);
-    const { metadata, agent } = managed;
+    const { metadata } = managed;
 
     if (metadata.status === 'closed') {
       throw new Error(`会话 "${metadata.id}" 已关闭，无法继续对话`);
@@ -182,7 +182,22 @@ export class SessionManager {
     metadata.updatedAt = new Date().toISOString();
 
     try {
-      return await agent.run(userInput);
+      const result = await runAgentLoop({
+        sessionId: metadata.id,
+        messages: managed.messages,
+        userInput,
+        llm: this.llm,
+        registry: this.registry,
+        systemPrompt: this.systemPrompt,
+        maxSteps: this.maxSteps,
+        temperature: this.temperature,
+        onTrace: this.onTrace,
+        transformContext: this.transformContext,
+      });
+
+      // 正常结束或达步数上限时提交新消息序列；异常时 runAgentLoop 已返回未污染副本
+      managed.messages = result.messages;
+      return result;
     } finally {
       metadata.status = 'idle';
       metadata.updatedAt = new Date().toISOString();

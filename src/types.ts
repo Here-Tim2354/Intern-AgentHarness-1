@@ -157,6 +157,7 @@ export interface AgentRunResult {
   steps: number;
   sessionId: string;
   messages: Message[];
+  newMessages: Message[];
   traces: TraceEvent[];
   error?: string;
 }
