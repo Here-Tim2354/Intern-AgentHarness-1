@@ -1,4 +1,4 @@
-import type { Tool } from '../types.js';
+import type { Tool } from '../types/index.js';
 
 export interface WeatherData {
   city: string;
@@ -18,7 +18,7 @@ export interface WeatherData {
 }
 
 export interface WeatherProvider {
-  getCurrentWeather(city: string): Promise<WeatherData>;
+  getCurrentWeather(city: string, signal?: AbortSignal): Promise<WeatherData>;
 }
 
 export interface OpenMeteoProviderOptions {
@@ -88,9 +88,17 @@ export class OpenMeteoWeatherProvider implements WeatherProvider {
     this.fetchFn = options.fetchFn ?? fetch;
   }
 
-  private async fetchJson<T>(url: string): Promise<T> {
+  private async fetchJson<T>(url: string, externalSignal?: AbortSignal): Promise<T> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    const onExternalAbort = () => controller.abort();
+    if (externalSignal) {
+      if (externalSignal.aborted) {
+        clearTimeout(timer);
+        throw new Error('天气查询已被取消');
+      }
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
 
     try {
       const response = await this.fetchFn(url, {
@@ -103,16 +111,20 @@ export class OpenMeteoWeatherProvider implements WeatherProvider {
       }
       return (await response.json()) as T;
     } catch (err) {
+      if (externalSignal?.aborted) {
+        throw new Error('天气查询已被取消');
+      }
       if (err instanceof Error && err.name === 'AbortError') {
         throw new Error(`天气接口请求超时（>${this.timeoutMs}ms）`);
       }
       throw err;
     } finally {
       clearTimeout(timer);
+      externalSignal?.removeEventListener('abort', onExternalAbort);
     }
   }
 
-  private async geocode(city: string): Promise<GeocodingResultItem | null> {
+  private async geocode(city: string, signal?: AbortSignal): Promise<GeocodingResultItem | null> {
     const query = async (name: string): Promise<GeocodingResultItem | null> => {
       const params = new URLSearchParams({
         name,
@@ -122,6 +134,7 @@ export class OpenMeteoWeatherProvider implements WeatherProvider {
       });
       const data = await this.fetchJson<GeocodingResponse>(
         `${this.geocodingBaseUrl}?${params.toString()}`,
+        signal,
       );
       return data.results?.[0] ?? null;
     };
@@ -138,13 +151,13 @@ export class OpenMeteoWeatherProvider implements WeatherProvider {
     return null;
   }
 
-  async getCurrentWeather(city: string): Promise<WeatherData> {
+  async getCurrentWeather(city: string, signal?: AbortSignal): Promise<WeatherData> {
     const cleanCity = city.trim();
     if (!cleanCity) {
       throw new Error('城市名称 city 不能为空');
     }
 
-    const location = await this.geocode(cleanCity);
+    const location = await this.geocode(cleanCity, signal);
     if (!location) {
       throw new Error(`未找到城市 "${cleanCity}" 的地理位置信息`);
     }
@@ -159,6 +172,7 @@ export class OpenMeteoWeatherProvider implements WeatherProvider {
 
     const forecast = await this.fetchJson<ForecastResponse>(
       `${this.forecastBaseUrl}?${params.toString()}`,
+      signal,
     );
     const current = forecast.current;
     if (!current || typeof current.temperature_2m !== 'number') {
@@ -249,9 +263,9 @@ export function createWeatherTool(
       required: ['city'],
       additionalProperties: false,
     },
-    async execute(args) {
+    async execute(args, context) {
       const city = String(args.city).trim();
-      const data = await provider.getCurrentWeather(city);
+      const data = await provider.getCurrentWeather(city, context.signal);
       return { ...data };
     },
   };

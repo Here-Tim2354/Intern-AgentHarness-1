@@ -1,4 +1,4 @@
-import type { TodoSessionState, Tool } from '../types.js';
+import type { TodoSessionState, Tool } from '../types/index.js';
 
 export interface TodoItem {
   id: number;

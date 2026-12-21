@@ -1,4 +1,4 @@
-import type { JSONSchemaObject, JSONSchemaProperty } from '../types.js';
+import type { JSONSchemaObject, JSONSchemaProperty } from '../types/index.js';
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);

@@ -1,4 +1,4 @@
-import type { Tool } from '../types.js';
+import type { Tool } from '../types/index.js';
 import { createCalculatorTool } from './calculator.js';
 import { TodoStore, createTodoTool } from './todo.js';
 import { createWeatherTool, type WeatherProvider } from './weather.js';

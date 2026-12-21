@@ -1,4 +1,4 @@
-import type { ParsedModelOutput, RawLLMResponse, ToolCall } from '../types.js';
+import type { ParsedModelOutput, RawLLMResponse, ToolCall } from '../types/index.js';
 
 interface ParsedArgsResult {
   arguments: Record<string, unknown>;

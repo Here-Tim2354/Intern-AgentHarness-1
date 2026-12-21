@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createInitialMessages, runAgentLoop } from '../src/core/react-loop.js';
+import { HookRegistry, createPromptInjectionHook } from '../src/hooks/index.js';
+import { createInitialMessages, runCoreLoop } from '../src/loops/index.js';
 import { TodoStore, createDefaultTools } from '../src/tools/index.js';
 import { ToolRegistry } from '../src/tools/registry.js';
 import { MockWeatherProvider } from '../src/tools/weather.js';
@@ -22,7 +23,7 @@ function createLoopFixture(
   return { sessionId, llm, todoStore, registry, maxSteps };
 }
 
-describe('runAgentLoop 无状态执行循环', () => {
+describe('runCoreLoop 无状态核心执行循环', () => {
   it('无需工具时单轮直接回答，且不原地修改传入的 messages', async () => {
     const { sessionId, llm, registry, maxSteps } = createLoopFixture([
       {
@@ -33,7 +34,7 @@ describe('runAgentLoop 无状态执行循环', () => {
     ]);
 
     const initial = createInitialMessages();
-    const result = await runAgentLoop({
+    const result = await runCoreLoop({
       sessionId,
       messages: initial,
       userInput: '你好',
@@ -43,17 +44,19 @@ describe('runAgentLoop 无状态执行循环', () => {
     });
 
     expect(result.status).toBe('completed');
+    expect(result.loopName).toBe('core');
     expect(result.steps).toBe(1);
     expect(result.answer).toContain('管理待办');
-    // 传入数组保持原状，新消息通过返回值产出
     expect(initial).toHaveLength(1);
     expect(result.messages).toHaveLength(3);
     expect(result.newMessages).toHaveLength(2);
     expect(llm.requests).toHaveLength(1);
     expect(result.traces.map((t) => t.type)).toEqual([
       'run_start',
+      'turn_start',
       'llm_request',
       'llm_response',
+      'turn_end',
       'run_complete',
     ]);
   });
@@ -76,7 +79,7 @@ describe('runAgentLoop 无状态执行循环', () => {
       },
     ]);
 
-    const result = await runAgentLoop({
+    const result = await runCoreLoop({
       sessionId,
       userInput: '帮我查下广州天气，有雨就记个带伞待办',
       llm,
@@ -108,7 +111,7 @@ describe('runAgentLoop 无状态执行循环', () => {
       },
     ]);
 
-    const result = await runAgentLoop({
+    const result = await runCoreLoop({
       sessionId,
       userInput: '6 乘以 7 等于多少？',
       llm,
@@ -147,7 +150,7 @@ describe('runAgentLoop 无状态执行循环', () => {
       },
     ]);
 
-    const result = await runAgentLoop({
+    const result = await runCoreLoop({
       sessionId,
       userInput: '算一下 2 加 3',
       llm,
@@ -172,7 +175,7 @@ describe('runAgentLoop 无状态执行循环', () => {
       { maxSteps: 2 },
     );
 
-    const result = await runAgentLoop({
+    const result = await runCoreLoop({
       sessionId,
       userInput: '一直查天气',
       llm,
@@ -193,7 +196,7 @@ describe('runAgentLoop 无状态执行循环', () => {
     ]);
 
     const history = createInitialMessages();
-    const failed = await runAgentLoop({
+    const failed = await runCoreLoop({
       sessionId,
       messages: history,
       userInput: '第一次尝试',
@@ -207,7 +210,7 @@ describe('runAgentLoop 无状态执行循环', () => {
     expect(failed.messages).toHaveLength(1);
     expect(failed.newMessages).toHaveLength(0);
 
-    const retried = await runAgentLoop({
+    const retried = await runCoreLoop({
       sessionId,
       messages: failed.messages,
       userInput: '第二次尝试',
@@ -227,7 +230,7 @@ describe('runAgentLoop 无状态执行循环', () => {
       { content: '结合刚才查的广州小雨天气，建议带一把折叠伞。', toolCalls: [] },
     ]);
 
-    const r1 = await runAgentLoop({
+    const r1 = await runCoreLoop({
       sessionId,
       userInput: '广州今天天气怎么样？',
       llm,
@@ -236,7 +239,7 @@ describe('runAgentLoop 无状态执行循环', () => {
     });
     expect(r1.status).toBe('completed');
 
-    const r2 = await runAgentLoop({
+    const r2 = await runCoreLoop({
       sessionId,
       messages: r1.messages,
       userInput: '那出门要带伞吗？',
@@ -254,26 +257,33 @@ describe('runAgentLoop 无状态执行循环', () => {
     expect(thirdReq.messages.at(-1)).toEqual({ role: 'user', content: '那出门要带伞吗？' });
   });
 
-  it('支持通过 transformContext 钩子在发送给模型前变换上下文，不改动原历史', async () => {
+  it('通过独立 Hook 在 before_llm_request 注入临时上下文，不污染持久化历史', async () => {
     const { sessionId, llm, registry, maxSteps } = createLoopFixture([
       { content: '收到注入信息', toolCalls: [] },
     ]);
 
-    const result = await runAgentLoop({
+    const hooks = new HookRegistry().register(
+      createPromptInjectionHook({
+        name: 'memory-preview',
+        placement: 'before_current_user',
+        resolve: () => '[Memory] 用户偏好简短回答',
+      }),
+    );
+
+    const result = await runCoreLoop({
       sessionId,
       userInput: '你好',
       llm,
       registry,
       maxSteps,
-      transformContext: (messages) => [
-        ...messages,
-        { role: 'system', content: '[Memory] 用户偏好简短回答' },
-      ],
+      hooks,
     });
 
     expect(result.status).toBe('completed');
-    expect(llm.requests[0]!.messages.at(-1)?.content).toContain('用户偏好简短回答');
-    // 持久化历史不被临时注入上下文污染
+    const sentUserMsg = llm.requests[0]!.messages.at(-1);
+    expect(sentUserMsg?.role).toBe('user');
+    expect(sentUserMsg?.content).toContain('[Memory] 用户偏好简短回答');
+    expect(sentUserMsg?.content).toContain('你好');
     expect(result.messages.some((m) => m.content?.includes('用户偏好简短回答'))).toBe(false);
   });
 });

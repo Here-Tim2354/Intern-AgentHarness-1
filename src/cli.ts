@@ -2,22 +2,28 @@ import 'dotenv/config';
 import readline from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
 import {
+  HookRegistry,
   OpenAIAdapter,
   SessionManager,
   ToolRegistry,
   createDefaultTools,
+  createToolOutputTruncationHook,
   type TraceEvent,
 } from './index.js';
 
 function printTrace(event: TraceEvent): void {
   if (event.type === 'tool_call') {
     console.log(
-      `  [${event.sessionId}][Step ${event.step}][ToolCall] ${String(event.payload.toolName)} ${JSON.stringify(event.payload.arguments)}`,
+      `  [${event.sessionId}][${event.loopName}#${event.step}][ToolCall] ${String(event.payload.toolName)} ${JSON.stringify(event.payload.arguments)}`,
     );
   } else if (event.type === 'tool_result') {
     const status = event.payload.ok ? 'OK' : 'ERR';
     console.log(
-      `  [${event.sessionId}][Step ${event.step}][ToolResult:${status}] (${event.durationMs ?? 0}ms) ${String(event.payload.outputPreview)}`,
+      `  [${event.sessionId}][${event.loopName}#${event.step}][ToolResult:${status}] (${event.durationMs ?? 0}ms) ${String(event.payload.outputPreview)}`,
+    );
+  } else if (event.type === 'compaction_end') {
+    console.log(
+      `  [${event.sessionId}][compaction] 压缩 ${String(event.payload.compactedTurnCount)} 轮 (${String(event.payload.beforeChars)} -> ${String(event.payload.afterChars)} chars)`,
     );
   }
 }
@@ -30,6 +36,7 @@ function printHelp(): void {
       '  /sessions        列出所有会话及待办统计',
       '  /switch <id>     切换到指定会话继续聊',
       '  /todos           查看当前会话的专属待办',
+      '  /compact         对当前会话执行上下文压缩',
       '  /close [id]      关闭会话（冻结为只读归档）',
       '  /delete <id>     删除会话并同步销毁待办',
       '  /help            查看指令帮助',
@@ -43,11 +50,13 @@ async function main(): Promise<void> {
   const llm = new OpenAIAdapter();
   const { tools, todoStore } = createDefaultTools();
   const registry = new ToolRegistry().registerMany(tools);
+  const hooks = new HookRegistry().register(createToolOutputTruncationHook(4000));
 
   const manager = new SessionManager({
     llm,
     registry,
     todoStore,
+    hooks,
     maxSteps: Number.isFinite(maxSteps) ? maxSteps : 8,
     onTrace: printTrace,
   });
@@ -76,7 +85,7 @@ async function main(): Promise<void> {
         for (const s of manager.listSessions()) {
           const mark = s.metadata.id === activeSessionId ? '*' : ' ';
           console.log(
-            `${mark} ${s.metadata.id} | ${s.metadata.title} | ${s.metadata.status} | 消息:${s.messageCount} | 待办:${s.pendingTodoCount}/${s.todoCount}`,
+            `${mark} ${s.metadata.id} | ${s.metadata.title} | ${s.metadata.status} | 消息:${s.messageCount} | 待办:${s.pendingTodoCount}/${s.todoCount} | 摘要:${s.hasCompactionSummary ? '有' : '无'}`,
           );
         }
         continue;
@@ -114,6 +123,22 @@ async function main(): Promise<void> {
           for (const item of todos) {
             console.log(`  [${item.done ? 'x' : ' '}] #${item.id} ${item.title}`);
           }
+        }
+        continue;
+      }
+
+      if (line === '/compact') {
+        try {
+          const compacted = await manager.compactSession(activeSessionId);
+          if (!compacted.compacted) {
+            console.log('当前历史较短，无需压缩。');
+          } else {
+            console.log(
+              `压缩完成：已折叠 ${compacted.compactedTurnCount} 轮（降级=${compacted.usedFallback}）。`,
+            );
+          }
+        } catch (err) {
+          console.log(err instanceof Error ? err.message : String(err));
         }
         continue;
       }

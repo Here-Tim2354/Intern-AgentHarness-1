@@ -4,7 +4,7 @@ import type {
   ToolDefinition,
   ToolExecutionContext,
   ToolResult,
-} from '../types.js';
+} from '../types/index.js';
 import { validateToolArguments } from './validator.js';
 
 function serializeOutput(output: string | Record<string, unknown>): string {

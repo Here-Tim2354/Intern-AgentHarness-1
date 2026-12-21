@@ -1,4 +1,4 @@
-import type { Tool } from '../types.js';
+import type { Tool } from '../types/index.js';
 
 // 安全算术表达式解析器（支持 +, -, *, /, %, 括号与小数，无 eval）
 export function evaluateArithmetic(expression: string): number {

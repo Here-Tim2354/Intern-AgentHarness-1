@@ -1,13 +1,15 @@
-import type { TraceEvent, TraceEventType } from '../types.js';
+import type { TraceEvent, TraceEventType } from '../types/index.js';
 
 export type TraceSink = (event: TraceEvent) => void;
 
 export class TraceLogger {
   private readonly events: TraceEvent[] = [];
   private readonly sink?: TraceSink;
+  private readonly defaultLoopName: string;
 
-  constructor(sink?: TraceSink) {
+  constructor(sink?: TraceSink, defaultLoopName = 'core') {
     this.sink = sink;
+    this.defaultLoopName = defaultLoopName;
   }
 
   record(
@@ -16,10 +18,12 @@ export class TraceLogger {
     type: TraceEventType,
     payload: Record<string, unknown>,
     durationMs?: number,
+    loopName = this.defaultLoopName,
   ): TraceEvent {
     const event: TraceEvent = {
       timestamp: new Date().toISOString(),
       sessionId,
+      loopName,
       step,
       type,
       durationMs,

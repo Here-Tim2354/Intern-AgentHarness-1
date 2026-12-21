@@ -1,8 +1,10 @@
+import { HookRegistry } from '../hooks/runner.js';
 import {
   createInitialMessages,
-  runAgentLoop,
-  type ContextTransformer,
-} from '../core/react-loop.js';
+  extractExistingSummary,
+  runCompactionLoop,
+  runCoreLoop,
+} from '../loops/index.js';
 import {
   TodoStore,
   validateSessionId,
@@ -12,11 +14,15 @@ import type { ToolRegistry } from '../tools/registry.js';
 import type { TraceSink } from '../trace/logger.js';
 import type {
   AgentRunResult,
+  CompactionResult,
+  DeliveryMode,
   LLMClient,
   Message,
   SessionMetadata,
   SessionSnapshot,
-} from '../types.js';
+  SessionSubmitResult,
+} from '../types/index.js';
+import { SessionInputQueue } from './queue.js';
 
 export interface SessionManagerOptions {
   llm: LLMClient;
@@ -25,8 +31,8 @@ export interface SessionManagerOptions {
   systemPrompt?: string;
   maxSteps?: number;
   temperature?: number;
+  hooks?: HookRegistry;
   onTrace?: TraceSink;
-  transformContext?: ContextTransformer;
 }
 
 export interface CreateSessionOptions {
@@ -40,9 +46,18 @@ export interface SessionConsistencyReport {
   issues: string[];
 }
 
+export interface CompactSessionOptions {
+  keepRecentTurns?: number;
+  llm?: LLMClient;
+  timeoutMs?: number;
+}
+
 interface ManagedSession {
   metadata: SessionMetadata;
   messages: Message[];
+  queue: SessionInputQueue;
+  activeAbort?: AbortController;
+  activeRun?: Promise<AgentRunResult>;
 }
 
 export class SessionManager {
@@ -52,8 +67,8 @@ export class SessionManager {
   private readonly systemPrompt?: string;
   private readonly maxSteps?: number;
   private readonly temperature?: number;
+  private readonly hooks?: HookRegistry;
   private readonly onTrace?: TraceSink;
-  private readonly transformContext?: ContextTransformer;
   private readonly sessions = new Map<string, ManagedSession>();
   private sequence = 0;
 
@@ -64,8 +79,8 @@ export class SessionManager {
     this.systemPrompt = options.systemPrompt;
     this.maxSteps = options.maxSteps;
     this.temperature = options.temperature;
+    this.hooks = options.hooks;
     this.onTrace = options.onTrace;
-    this.transformContext = options.transformContext;
   }
 
   private allocateSessionId(): string {
@@ -90,11 +105,15 @@ export class SessionManager {
   private toSnapshot(managed: ManagedSession): SessionSnapshot {
     const todos = this.todoStore.list(managed.metadata.id);
     const pendingTodoCount = todos.filter((item) => !item.done).length;
+    const pending = managed.queue.pendingCounts();
     return {
       metadata: { ...managed.metadata },
       messageCount: managed.messages.length,
       todoCount: todos.length,
       pendingTodoCount,
+      queuedSteers: pending.steers,
+      queuedFollowUps: pending.followUps,
+      hasCompactionSummary: Boolean(extractExistingSummary(managed.messages)),
     };
   }
 
@@ -112,7 +131,6 @@ export class SessionManager {
     const title = (options.title ?? id).trim() || id;
     const now = new Date().toISOString();
 
-    // 先创建 1-to-1 绑定的待办列表，再初始化会话纯数据状态；任一步失败则原子回滚
     this.todoStore.createForSession(id);
     try {
       const metadata: SessionMetadata = {
@@ -127,6 +145,7 @@ export class SessionManager {
       this.sessions.set(id, {
         metadata,
         messages: createInitialMessages(this.systemPrompt),
+        queue: new SessionInputQueue(),
       });
       return { ...metadata };
     } catch (err) {
@@ -160,48 +179,151 @@ export class SessionManager {
     return this.todoStore.list(managed.metadata.id, status);
   }
 
-  async chat(sessionId: string, userInput: string): Promise<AgentRunResult> {
-    const managed = this.requireSession(sessionId);
+  private assertCanRun(managed: ManagedSession): void {
     const { metadata } = managed;
-
     if (metadata.status === 'closed') {
       throw new Error(`会话 "${metadata.id}" 已关闭，无法继续对话`);
     }
-    if (metadata.status === 'running') {
-      throw new Error(`会话 "${metadata.id}" 正在处理上一条消息，禁止同会话并发重入`);
-    }
-
     const todoState = this.todoStore.getSessionState(metadata.id);
     if (todoState !== 'active') {
       throw new Error(
         `会话 "${metadata.id}" 与待办列表绑定状态异常（todoState=${String(todoState)}）`,
       );
     }
+  }
 
+  private startRun(managed: ManagedSession, userInput: string): Promise<AgentRunResult> {
+    const { metadata } = managed;
+    const abortController = new AbortController();
     metadata.status = 'running';
     metadata.updatedAt = new Date().toISOString();
+    managed.activeAbort = abortController;
 
-    try {
-      const result = await runAgentLoop({
-        sessionId: metadata.id,
-        messages: managed.messages,
-        userInput,
-        llm: this.llm,
-        registry: this.registry,
-        systemPrompt: this.systemPrompt,
-        maxSteps: this.maxSteps,
-        temperature: this.temperature,
-        onTrace: this.onTrace,
-        transformContext: this.transformContext,
+    const runPromise = runCoreLoop({
+      sessionId: metadata.id,
+      messages: managed.messages,
+      userInput,
+      llm: this.llm,
+      registry: this.registry,
+      systemPrompt: this.systemPrompt,
+      maxSteps: this.maxSteps,
+      temperature: this.temperature,
+      signal: abortController.signal,
+      hooks: this.hooks,
+      queues: managed.queue,
+      onTrace: this.onTrace,
+    })
+      .then((result) => {
+        managed.messages = result.messages;
+        return result;
+      })
+      .finally(() => {
+        metadata.status = 'idle';
+        metadata.updatedAt = new Date().toISOString();
+        managed.activeAbort = undefined;
+        managed.activeRun = undefined;
       });
 
-      // 正常结束或达步数上限时提交新消息序列；异常时 runAgentLoop 已返回未污染副本
-      managed.messages = result.messages;
-      return result;
-    } finally {
-      metadata.status = 'idle';
-      metadata.updatedAt = new Date().toISOString();
+    managed.activeRun = runPromise;
+    return runPromise;
+  }
+
+  /** 直接发起一轮对话（仅允许在 idle 状态调用，running 时请改用 submit / steer / enqueue） */
+  async chat(sessionId: string, userInput: string): Promise<AgentRunResult> {
+    const managed = this.requireSession(sessionId);
+    this.assertCanRun(managed);
+
+    if (managed.metadata.status === 'running') {
+      throw new Error(`会话 "${managed.metadata.id}" 正在处理上一条消息，禁止同会话并发重入`);
     }
+
+    return this.startRun(managed, userInput);
+  }
+
+  /**
+   * 统一投递入口：
+   * - idle 时立即启动主循环（started）
+   * - running + steer 时立即触发强打断转向（steered）
+   * - running + queue 时进入 Follow-up 排队，当前轮结束后顺序执行（queued）
+   */
+  submit(
+    sessionId: string,
+    userInput: string,
+    delivery: DeliveryMode = 'queue',
+  ): SessionSubmitResult {
+    const managed = this.requireSession(sessionId);
+    this.assertCanRun(managed);
+
+    if (managed.metadata.status === 'idle') {
+      return {
+        disposition: 'started',
+        runPromise: this.startRun(managed, userInput),
+      };
+    }
+
+    if (delivery === 'steer') {
+      managed.queue.enqueueSteer(userInput);
+      return {
+        disposition: 'steered',
+        runPromise: managed.activeRun,
+      };
+    }
+
+    managed.queue.enqueueFollowUp(userInput);
+    return {
+      disposition: 'queued',
+      runPromise: managed.activeRun,
+    };
+  }
+
+  /** 向运行中的会话发送强打断 Steering 指令 */
+  steer(sessionId: string, userInput: string): SessionSubmitResult {
+    return this.submit(sessionId, userInput, 'steer');
+  }
+
+  /** 向会话投递排队消息（空闲立即执行，忙碌则入 Follow-up 队列） */
+  enqueue(sessionId: string, userInput: string): SessionSubmitResult {
+    return this.submit(sessionId, userInput, 'queue');
+  }
+
+  /** 主动取消当前正在运行的会话循环 */
+  abortSession(sessionId: string): boolean {
+    const managed = this.requireSession(sessionId);
+    if (managed.metadata.status !== 'running' || !managed.activeAbort) {
+      return false;
+    }
+    managed.queue.clear();
+    managed.activeAbort.abort();
+    return true;
+  }
+
+  /** 独立调度压缩循环（runCompactionLoop），用压缩结果替换当前会话历史 */
+  async compactSession(
+    sessionId: string,
+    options: CompactSessionOptions = {},
+  ): Promise<CompactionResult> {
+    const managed = this.requireSession(sessionId);
+    if (managed.metadata.status === 'running') {
+      throw new Error(`会话 "${managed.metadata.id}" 正在执行中，无法手动压缩`);
+    }
+    if (managed.metadata.status === 'closed') {
+      throw new Error(`会话 "${managed.metadata.id}" 已关闭，无法压缩`);
+    }
+
+    const result = await runCompactionLoop({
+      sessionId: managed.metadata.id,
+      messages: managed.messages,
+      keepRecentTurns: options.keepRecentTurns ?? 2,
+      llm: options.llm ?? this.llm,
+      timeoutMs: options.timeoutMs,
+      onTrace: this.onTrace,
+    });
+
+    if (result.compacted) {
+      managed.messages = result.messages;
+      managed.metadata.updatedAt = new Date().toISOString();
+    }
+    return result;
   }
 
   closeSession(sessionId: string): SessionMetadata {
@@ -216,6 +338,7 @@ export class SessionManager {
     }
 
     const now = new Date().toISOString();
+    managed.queue.clear();
     this.todoStore.closeForSession(metadata.id);
     metadata.status = 'closed';
     metadata.closedAt = now;
@@ -230,6 +353,7 @@ export class SessionManager {
       throw new Error(`会话 "${managed.metadata.id}" 正在执行中，无法删除`);
     }
 
+    managed.queue.clear();
     this.sessions.delete(managed.metadata.id);
     if (this.todoStore.hasSession(managed.metadata.id)) {
       this.todoStore.destroyForSession(managed.metadata.id);

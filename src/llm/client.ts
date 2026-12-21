@@ -10,7 +10,7 @@ import type {
   RawLLMResponse,
   RawLLMToolCall,
   ToolDefinition,
-} from '../types.js';
+} from '../types/index.js';
 
 export interface OpenAIAdapterConfig {
   apiKey?: string;
@@ -109,13 +109,18 @@ export class OpenAIAdapter implements LLMClient {
   async chat(request: LLMChatRequest): Promise<RawLLMResponse> {
     const tools = toOpenAITools(request.tools);
 
-    const completion = await this.client.chat.completions.create({
-      model: this.model,
-      messages: toOpenAIMessages(request.messages),
-      tools: tools.length > 0 ? tools : undefined,
-      tool_choice: tools.length > 0 ? 'auto' : undefined,
-      temperature: request.temperature,
-    });
+    const completion = await this.client.chat.completions.create(
+      {
+        model: this.model,
+        messages: toOpenAIMessages(request.messages),
+        tools: tools.length > 0 ? tools : undefined,
+        tool_choice: tools.length > 0 ? 'auto' : undefined,
+        temperature: request.temperature,
+      },
+      {
+        signal: request.signal,
+      },
+    );
 
     const choice = completion.choices[0];
     if (!choice) {

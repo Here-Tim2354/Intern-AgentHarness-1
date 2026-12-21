@@ -1,4 +1,4 @@
-import type { LLMChatRequest, LLMClient, RawLLMResponse } from '../src/types.js';
+import type { LLMChatRequest, LLMClient, RawLLMResponse } from '../src/types/index.js';
 
 export type ScriptedTurn =
   | RawLLMResponse
@@ -12,7 +12,6 @@ export class ScriptedLLMClient implements LLMClient {
   constructor(private readonly turns: ScriptedTurn[]) {}
 
   async chat(request: LLMChatRequest): Promise<RawLLMResponse> {
-    // 深拷贝当前消息快照，方便断言每一步实际发给模型的上下文
     this.requests.push({
       ...request,
       messages: request.messages.map((m) => ({ ...m })),
