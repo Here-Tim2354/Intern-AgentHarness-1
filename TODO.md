@@ -43,7 +43,8 @@
 - [x] 明确进入 Context 的信息边界（工具输出截断 Hook + 思考过程不回拼策略 + 4 种显式 `placement`）
 - [x] 实现独立上下文压缩循环 `src/loops/compaction.ts`（Turn 边界保护、滚动摘要、规则降级）及自动触发 Hook
 - [x] 实现单会话排队（Follow-up）与 CST-Pilot 风格强打断 Steering（LLM 抢占 + 工具跳过补齐协议）
-- [x] 实现以工具为单位的 Memory 能力（基于 `node:sqlite` 持久化、预留 `projectPath`、两层遗忘机制、独立整理循环 `runMemoryDreamLoop`、30 分钟定时与 `/dream` 调度、可选 L0 标题索引 Hook，并完成 `docs/memory.md`）
+- [x] 实现会话记录 JSONL 落盘与重启恢复（`FileSessionTranscriptStore` + `InMemorySessionTranscriptStore`），并接入 `memory` 与 `memory_dream` 历史会话检索与分页读取
+- [x] 实现以工具为单位的 Memory 能力（基于 `node:sqlite` 持久化、预留 `projectPath`、两层遗忘机制、独立整理循环 `runMemoryDreamLoop`、30 分钟定时与 `/dream` 调度、默认随系统提示词注入的 4000 字上限简要记忆 Hook，并完成 `docs/memory.md`）
 - [x] 实现按 `loopName` 区分的结构化 Trace 与执行日志（`TraceLogger`）
 - [ ] 补充 Trace 落盘导出或格式化查看能力
 
@@ -53,6 +54,7 @@
 - [x] 覆盖基本循环测试（包含直答与多轮链式工具，纯文本兜底与错误自纠，以及最大轮次截断、异常回滚和多轮追问）
 - [x] 覆盖纯会话状态机与 `AgentRuntime` 端到端测试（双窗口隔离、切换续聊、资源回滚与一致性、`userId` 注入、多订阅 `TraceHub`）
 - [x] 覆盖独立 Hook 系统、上下文压缩循环与强打断 Steering / Follow-up 排队专项测试
+- [x] 覆盖会话记录 JSONL 落盘、崩溃恢复、跨重启续聊以及 AI 历史会话检索与权限拦截测试
 - [x] 覆盖 Memory 跨会话召回、SQLite 持久化、双级作用域隔离、遗忘机制、Dream 整理循环（全 CRUD + 隔离 + 降级 + 定时调度）与放置位置测试
 
 ### 阶段 5：文档、架构题与提交自检

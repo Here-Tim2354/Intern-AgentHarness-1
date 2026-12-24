@@ -15,12 +15,14 @@ flowchart TB
     RT --> TIMER["30 分钟定时器 / CLI /dream"]
     TIMER --> DREAM
 
-    CORE --> T_MEM["memory 工具 (日常读写查删)"]
-    CORE -. "可选 Hook" .-> IDX["createMemoryIndexHook (仅放标题索引)"]
+    CORE --> T_MEM["memory 工具 (按需读写与深查)"]
+    CORE --> IDX["createMemoryIndexHook (默认随 system 注入简要记忆，上限 4000 字)"]
     DREAM --> T_DREAM["memory_dream 工具 (当前作用域完整增删查改)"]
 
     T_MEM --> STORE["SqliteMemoryStore (node:sqlite)"]
+    T_MEM --> SESS["SessionTranscriptStore (*.jsonl 会话文件)"]
     T_DREAM --> STORE
+    T_DREAM --> SESS
     IDX --> STORE
 
     STORE --> TBL1["memories 表 (条目与状态)"]
@@ -57,12 +59,13 @@ flowchart TB
 
 ## 三、召回时机与上下文放置方式
 
-系统默认采用**工具驱动的渐进式召回**，同时提供可选的**轻量标题索引 Hook**：
+系统结合了**随系统提示词注入的简要记忆（默认开启，上限 4000 字）**和**`memory` 工具按需深查**：
 
-| 召回模式 | 触发时机 | 上下文放置位置 | 对缓存与 Token 的影响 |
+| 召回层级 | 触发时机 | 上下文放置位置 | 对缓存与 Token 的影响 |
 | --- | --- | --- | --- |
-| 默认：纯 `memory` 工具主动召回 | 模型在推理过程中判断需要用户偏好或历史信息时主动触发 | 结果作为标准 `role: 'tool'` 消息进入当前步上下文 | 静态 `system` 与前文对话完全不变，有利于保持前缀缓存命中。`list` 和 `search` 只返回标题与短预览，模型按需再调 `read` 拉取全文 |
-| 可选：`createMemoryIndexHook` 索引提示 | 核心循环的 `before_llm_request` 时机 | 放入 `before_current_user`（拼接在当轮用户输入前） | 仅放短标题清单（不含正文），组装时操作消息副本，不写入持久化历史，也不改写静态 `system` 前缀 |
+| 默认简要注入（`createMemoryIndexHook`） | 核心循环的 `before_llm_request` 时机 | 放入 `after_system`（紧随 `messages[0]` 系统提示词作为独立 `role: 'system'` 块） | 严格截断在 4000 字符以内，只放高优先活跃记忆的标题与短预览。组装时操作请求副本，不写入持久化历史，也不改写 `messages[0]` 静态系统提示词 |
+| 按需深查长期记忆（`memory` 工具） | 模型在推理中需要查看被省略记忆或读取完整正文时主动调用 | 结果作为标准 `role: 'tool'` 消息进入当前步上下文 | 仅在需要时按 `id` 拉取全文或关键词检索，避免把全部历史原文堆进每次请求 |
+| 回查历史会话文件（`memory` 工具） | 模型需要核对几周前的原始问答或简要记忆里未提炼的细节时调用 `list_sessions` / `search_sessions` / `read_session` | 结果作为标准 `role: 'tool'` 消息进入当前步上下文 | 先按关键词检索命中片段，再按 `offset` 和 `limit` 分页读取指定 `.jsonl` 会话文件，严格受 `(userId, projectPath)` 边界保护 |
 
 相关性检索由 `src/memory/scoring.ts` 完成：先过滤非 `active` 与过期条目，再对中英文混合文本切词（英文按词元、中文按单字与二元片段），结合 BM25 词频权重、重要度与时间衰减计算综合分，低于最低阈值的噪音结果直接过滤。
 
@@ -113,6 +116,6 @@ flowchart TD
 | 控制维度 | 主对话循环 (`core`) | 记忆整理循环 (`memory_dream`) |
 | --- | --- | --- |
 | 工具范围隔离 | `todo`、`calculator`、`weather`、`memory` | 使用独立 `ToolRegistry`，仅暴露 `memory_dream`，完全屏蔽业务与外部工具 |
-| 可执行动作 | `list`、`search`、`read`、`save`、`update`、`supersede`、`delete` | 完整增删查改与整理：`list`、`search`、`read`、`save`、`update`、`delete`、`merge`、`supersede`、`archive`、`promote` |
+| 可执行动作 | `list`、`search`、`read`、`save`、`update`、`supersede`、`delete`，以及历史会话 `list_sessions`、`search_sessions`、`read_session` | 完整记忆增删查改与整理（`list`、`search`、`read`、`save`、`update`、`delete`、`merge`、`supersede`、`archive`、`promote`），外加同作用域历史会话只读查阅（`list_sessions`、`search_sessions`、`read_session`） |
 | 作用域硬隔离 | 按 `userId` 与「当前项目 + 全局」访问，禁止跨其他项目 | 严格锁定单一 `(userId, projectPath)`，硬拦截跨用户与跨项目合并或删除 |
 | 预算与审计 | 受主循环 `maxSteps` 限制，`TraceHub` 记录 `loopName = 'core'` | 受独立 `maxSteps`、超时和单次写操作配额（默认 30 次）限制，`TraceHub` 记录 `loopName = 'memory_dream'` |

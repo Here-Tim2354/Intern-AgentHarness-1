@@ -80,11 +80,11 @@ flowchart TB
 | --- | --- | --- | --- |
 | 类型契约 | `src/types/`（9 个领域子模块） | 按领域拆分消息与工具、Hook 与 Loop，以及会话、Runtime 和记忆接口契约 | 本文档 |
 | 顶层宿主层 | `src/runtime/`（`agent-runtime.ts`、`trace-hub.ts`、`defaults.ts`） | 装配全局依赖并联动会话资源，同时负责多订阅 Trace 分发以及三类 AgentLoop 调度 | [runtime.md](runtime.md) |
-| 纯会话状态层 | `src/session/`（`manager.ts`、`queue.ts`、`id.ts`） | 管理多窗口纯数据、预留 `projectPath`、状态机流转与 Steering / Follow-up 队列 | [session.md](session.md) |
+| 纯会话状态层 | `src/session/`（`manager.ts`、`queue.ts`、`id.ts`、`transcript-store.ts`） | 管理多窗口纯数据、预留 `projectPath`、状态机流转、JSONL 落盘检索与 Steering / Follow-up 队列 | [session.md](session.md) |
 | 核心循环 | `src/loops/core-loop.ts`、`src/loops/prompts.ts` | 执行无状态 ReAct 双层循环、暴露 8 个时机与强打断抢占 | [core-loop.md](core-loop.md) |
 | 上下文压缩循环 | `src/loops/compaction.ts` | 独立生命周期的滚动摘要压缩，保护 Turn 边界并支持规则降级 | [compaction.md](compaction.md) |
 | 记忆系统与整理循环 | `src/memory/`、`src/tools/memory.ts`、`src/loops/memory-dream.ts` | 基于 `node:sqlite` 的跨会话记忆、两层遗忘机制、工具渐进召回，以及定时与 `/dream` 独立整理循环 | [memory.md](memory.md) |
-| 纯代码 Hook 层 | `src/hooks/`（`runner.ts`、`builtin.ts`、`compaction-hook.ts`、`memory-hook.ts`） | 按明确时机与放置位置执行确定性拦截和截断，同时处理压缩触发与可选记忆索引注入 | [hooks.md](hooks.md) |
+| 纯代码 Hook 层 | `src/hooks/`（`runner.ts`、`builtin.ts`、`compaction-hook.ts`、`memory-hook.ts`） | 按明确时机与放置位置执行确定性拦截和截断，同时处理压缩触发与默认简要记忆注入 | [hooks.md](hooks.md) |
 | 模型协议与解析层 | `src/llm/client.ts`、`src/llm/parser.ts` | 对接 OpenAI SDK 并透传 `AbortSignal`，统一提取思考与工具调用 | [core-loop.md](core-loop.md) |
 | 工具层 | `src/tools/`（`registry.ts`、`validator.ts`、`todo.ts`、`calculator.ts`、`weather.ts`、`memory.ts`） | 负责工具注册与 Schema 校验，提供 `todo` 资源适配器、算术计算、真实天气接口与记忆工具 | [tools.md](tools.md) |
 | 观测层 | `src/trace/logger.ts`、`src/runtime/trace-hub.ts` | 按 `loopName` 区分核心、压缩与记忆整理循环的耗时、事件和异常日志，支持多订阅分发 | [runtime.md](runtime.md) |

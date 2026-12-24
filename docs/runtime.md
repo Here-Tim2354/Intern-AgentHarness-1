@@ -43,6 +43,7 @@ flowchart TB
 export interface SessionResourceLifecycle {
   readonly name: string;
   onSessionCreate(session: SessionMetadata): void;
+  onSessionRestore?(session: SessionMetadata): void;
   onSessionClose(session: SessionMetadata): void;
   onSessionDelete(session: SessionMetadata): void;
   hasSession?(sessionId: string): boolean;
@@ -55,6 +56,7 @@ export interface SessionResourceLifecycle {
 | 阶段 | Runtime 执行顺序 | 异常与一致性保证 |
 | --- | --- | --- |
 | `createSession` | 先在 `SessionManager` 建记录，再依次调用各资源的 `onSessionCreate` | 任一资源初始化抛错时，按逆序调用已建资源的 `onSessionDelete` 并回滚会话记录 |
+| 启动恢复（`sessionTranscriptStore`） | 从持久化 `.jsonl` 恢复全部历史会话，再依次调用各资源的 `onSessionRestore` | 进程重启后会话与附属资源（如 `TodoStore`）继续保持严格 1-to-1 一致 |
 | `chat` / `submit` | 先检查会话未关闭，再依次调用各资源的 `assertSessionReady` | 外部破坏 1-to-1 绑定时在启动循环前直接拦截 |
 | `closeSession` | 校验会话处于 `idle`，依次调用 `onSessionClose`，再冻结会话为 `closed` | 会话与所有附属资源同步进入只读归档态 |
 | `deleteSession` | 校验会话非 `running`，移除会话记录并依次调用 `onSessionDelete` | 防止残留孤儿分桶数据 |
@@ -92,4 +94,4 @@ Runtime 在调度 `runCoreLoop` 时，从当前会话的 `SessionMetadata` 提�
 | 入口 | 适用场景 | 装配内容 |
 | --- | --- | --- |
 | `new AgentRuntime(options)` | 单测或自定义编排 | 只装配调用方显式传入的 `llm`、工具、Hook、`memoryStore` 和会话资源，无隐式默认依赖 |
-| `createDefaultRuntime(options)` | CLI 与开箱即用接入 | 默认装配 `OpenAIAdapter`、`SqliteMemoryStore`、四个默认工具（`todo`、`calculator`、`weather`、`memory`）、`createTodoSessionResource` 与工具输出截断 Hook，支持按需开启自动压缩 Hook、记忆标题索引 Hook 和定时记忆整理调度 |
+| `createDefaultRuntime(options)` | CLI 与开箱即用接入 | 默认装配 `OpenAIAdapter`、`SqliteMemoryStore`、会话记录存储（传 `sessionsDir` 写盘 JSONL，否则走内存检索）、四个默认工具（`todo`、`calculator`、`weather`、`memory`）、`createTodoSessionResource`、工具输出截断 Hook 与简要记忆注入 Hook（上限 4000 字），支持按需开启自动压缩 Hook 和定时记忆整理调度 |

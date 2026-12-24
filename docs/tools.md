@@ -251,8 +251,8 @@ export interface WeatherProvider {
 | `todo` | `src/tools/todo.ts` | 与 Session 严格 1-to-1 绑定 | `action`、`title`、`id`、`status` | 按会话显式建桶，关闭时冻结、删除时回收，单工具收敛四种操作 |
 | `calculator` | `src/tools/calculator.ts` | 无状态 | `expression` | 手写递归下降算术解析器，支持四则与取余运算，兼容括号和负数，拦截除零与非法字符 |
 | `weather` | `src/tools/weather.ts` | 无状态（外部 HTTP 接口） | `city` | 通过 `WeatherProvider` 接入 Open-Meteo 真实天气查询，支持超时与后缀回退 |
-| `memory` | `src/tools/memory.ts` | 按 `(userId, projectPath)` 隔离，支持全局共享 | `action`、`id`、`query`、`scope`、`kind`、`title`、`content` | 渐进式读写（`list`/`search` 返回摘要，`read` 读全文），底层走 `SqliteMemoryStore`（详见 [memory.md](memory.md)） |
-| `memory_dream` | `src/tools/memory.ts` | 锁定单一 `(userId, projectPath)` 作用域 | `action`、`id`、`sourceIds`、`query`、`title`、`content` | 仅供 `runMemoryDreamLoop` 独立注册表使用，提供当前作用域完整增删查改与合并/替代/归档/升级 |
+| `memory` | `src/tools/memory.ts` | 按 `(userId, projectPath)` 隔离，支持全局共享 | `action`、`id`、`targetSessionId`、`query`、`scope`、`kind`、`title`、`content` | 长期记忆渐进读写 + 历史会话 `.jsonl` 检索与分页阅读（详见 [memory.md](memory.md)） |
+| `memory_dream` | `src/tools/memory.ts` | 锁定单一 `(userId, projectPath)` 作用域 | `action`、`id`、`targetSessionId`、`sourceIds`、`query`、`title`、`content` | 仅供 `runMemoryDreamLoop` 独立注册表使用，提供当前作用域完整记忆增删查改整理与历史会话只读查阅 |
 
 ## 七、新增工具步骤
 

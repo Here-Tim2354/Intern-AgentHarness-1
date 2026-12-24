@@ -76,4 +76,4 @@ export interface AgentHook {
 | `createToolOutputTruncationHook` | `after_tool_call` | 按字符上限截断超长工具输出并附加省略字数提示 |
 | `createToolBlockHook` | `before_tool_call` | 按工具名拦截受限调用并返回清晰拒绝原因 |
 | `createAutoCompactionHook` | `before_llm_request` | 检测上下文字符超阈值，调度独立 `runCompactionLoop` 并缓存摘要（详见 [compaction.md](compaction.md)） |
-| `createMemoryIndexHook` | `before_llm_request` | 可选（默认关闭）：向 `before_current_user` 注入极短活跃记忆标题索引，不污染历史（详见 [memory.md](memory.md)） |
+| `createMemoryIndexHook` | `before_llm_request` | 默认开启：向 `after_system` 随系统提示词注入活跃记忆简要摘要，严格不超过 4000 字且不污染历史（详见 [memory.md](memory.md)） |

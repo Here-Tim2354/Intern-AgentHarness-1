@@ -2,7 +2,7 @@
 
 本文档说明 `SessionManager` 的纯数据容器结构、生命周期状态机，以及队列投递和 CLI 指令。顶层宿主装配与资源联动见 [runtime.md](runtime.md)，有状态工具 `todo` 的资源适配器细节见 [tools.md](tools.md)。
 
-源码位置：`src/session/manager.ts`、`src/session/queue.ts`、`src/session/id.ts`、`src/cli.ts`
+源码位置：`src/session/manager.ts`、`src/session/queue.ts`、`src/session/id.ts`、`src/session/transcript-store.ts`、`src/cli.ts`
 
 ## 一、纯会话容器与队列模型
 
@@ -50,9 +50,20 @@ stateDiagram-v2
 4. **单会话串行提交、跨会话并发**：同一会话通过 `running` 状态锁保证历史写回串行，运行中禁止 `close`、`delete` 和手动 `compactSession`。不同会话互不阻塞，可并发执行。
 5. **主动取消回滚**：`abort` 清空待处理队列并触发当前步的 `AbortController`，循环退出后由 `finishRun` 保留取消前的历史并复位为 `idle`。
 
-## 四、CLI 多会话指令
+## 四、会话记录 JSONL 落盘与检索
 
-`src/cli.ts` 通过 `createDefaultRuntime` 初始化完整运行环境，支持在单个终端内切换多窗口会话：
+源码位置：`src/session/transcript-store.ts`
+
+`SessionTranscriptStore` 抽象了会话记录的持久化与检索，内置两套实现：`FileSessionTranscriptStore`（按 `<sessionsDir>/<sessionId>.jsonl` 追加写盘）和 `InMemorySessionTranscriptStore`（内存模式，供单测和无盘环境复用同一检索接口）。
+
+1. **追加写 JSONL 格式**：每条记录占一行，包含三类事件。`session_meta` 记录建档与关闭状态，`message` 按轮次追加新增消息，`messages_replaced` 在压缩替换历史时记录快照。
+2. **重启与崩溃恢复**：进程重启时 `AgentRuntime` 调用 `SessionManager.restoreFromStore()` 重放全部 `.jsonl` 文件，同步驱动各 `SessionResourceLifecycle.onSessionRestore`（如恢复 `TodoStore` 1-to-1 分桶），并将崩溃遗留的 `running` 重置为 `idle`，自动跳过断电导致的残缺尾行。
+3. **删档同步清理**：`deleteSession` 同步移除对应的 `.jsonl` 文件，不残留已删除会话。
+4. **供 AI 按需检索**：提供 `listTranscripts`、`searchTranscripts`（中英文切词 + BM25 命中片段）和 `readTranscript`（按 `offset` / `limit` 分页读取），强制按 `(userId, projectPath)` 校验访问边界，并通过 `memory` 与 `memory_dream` 工具暴露给模型（详见 [memory.md](memory.md)）。
+
+## 五、CLI 多会话指令
+
+`src/cli.ts` 通过 `createDefaultRuntime` 初始化完整运行环境（配置 `AGENT_SESSIONS_DIR` 后自动落盘并在下次启动恢复历史窗口），支持在单个终端内切换多窗口会话：
 
 | 指令 | 作用 |
 | --- | --- |
