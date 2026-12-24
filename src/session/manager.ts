@@ -5,6 +5,7 @@ import {
   type Message,
   type SessionMetadata,
   type SessionSnapshot,
+  type SessionTranscriptStore,
 } from '../types/index.js';
 import { normalizeProjectPath, validateSessionId, validateUserId } from './id.js';
 import { SessionInputQueue } from './queue.js';
@@ -12,6 +13,8 @@ import { SessionInputQueue } from './queue.js';
 export interface SessionManagerOptions {
   /** 新建会话时的初始系统提示词；未提供时以空消息列表启动 */
   systemPrompt?: string;
+  /** 可选会话记录持久化存储（如 JSONL 文件落盘或内存检索存储） */
+  transcriptStore?: SessionTranscriptStore;
 }
 
 export interface ActiveSessionRunContext {
@@ -42,11 +45,46 @@ function hasSummaryMessage(messages: readonly Message[]): boolean {
  */
 export class SessionManager {
   private readonly systemPrompt?: string;
+  private readonly transcriptStore?: SessionTranscriptStore;
   private readonly sessions = new Map<string, SessionRecord>();
   private sequence = 0;
 
   constructor(options: SessionManagerOptions = {}) {
     this.systemPrompt = options.systemPrompt;
+    this.transcriptStore = options.transcriptStore;
+  }
+
+  /** 从持久化存储恢复已有会话记录（进程重启续聊用） */
+  restoreFromStore(): SessionMetadata[] {
+    if (!this.transcriptStore) {
+      return [];
+    }
+    const restored: SessionMetadata[] = [];
+    for (const item of this.transcriptStore.loadAllSessions()) {
+      const id = item.metadata.id;
+      if (this.sessions.has(id)) {
+        continue;
+      }
+      const m = /^sess-(\d+)$/.exec(id);
+      if (m) {
+        const num = Number(m[1]);
+        if (Number.isFinite(num) && num > this.sequence) {
+          this.sequence = num;
+        }
+      }
+      const metadata: SessionMetadata = {
+        ...item.metadata,
+        projectPath: normalizeProjectPath(item.metadata.projectPath),
+        status: item.metadata.status === 'closed' ? 'closed' : 'idle',
+      };
+      this.sessions.set(id, {
+        metadata,
+        messages: item.messages.map((msg) => ({ ...msg })),
+        queue: new SessionInputQueue(),
+      });
+      restored.push({ ...metadata });
+    }
+    return restored;
   }
 
   private allocateSessionId(isIdAvailable?: (id: string) => boolean): string {
@@ -110,11 +148,13 @@ export class SessionManager {
       updatedAt: now,
     };
 
+    const initialMessages = this.createInitialMessages();
     this.sessions.set(id, {
       metadata,
-      messages: this.createInitialMessages(),
+      messages: initialMessages,
       queue: new SessionInputQueue(),
     });
+    this.transcriptStore?.saveSessionCreated({ ...metadata }, initialMessages);
 
     return { ...metadata };
   }
@@ -147,10 +187,15 @@ export class SessionManager {
     return this.requireRecord(sessionId).messages.map((msg) => ({ ...msg }));
   }
 
-  replaceMessages(sessionId: string, messages: readonly Message[]): void {
+  replaceMessages(
+    sessionId: string,
+    messages: readonly Message[],
+    reason: 'compaction' | 'sync' = 'compaction',
+  ): void {
     const record = this.requireRecord(sessionId);
     record.messages = messages.map((msg) => ({ ...msg }));
     record.metadata.updatedAt = new Date().toISOString();
+    this.transcriptStore?.saveMessagesReplaced(record.metadata.id, record.messages, reason);
   }
 
   getQueue(sessionId: string): SessionInputQueue {
@@ -207,11 +252,16 @@ export class SessionManager {
     return this.requireRecord(sessionId).activeRun;
   }
 
-  finishRun(sessionId: string, committedMessages?: readonly Message[]): void {
+  finishRun(
+    sessionId: string,
+    committedMessages?: readonly Message[],
+    appendedMessages?: readonly Message[],
+  ): void {
     const record = this.sessions.get(sessionId);
     if (!record) {
       return;
     }
+    const prevLength = record.messages.length;
     if (committedMessages) {
       record.messages = committedMessages.map((msg) => ({ ...msg }));
     }
@@ -219,6 +269,19 @@ export class SessionManager {
     record.metadata.updatedAt = new Date().toISOString();
     record.activeAbort = undefined;
     record.activeRun = undefined;
+
+    if (this.transcriptStore && committedMessages) {
+      if (appendedMessages && appendedMessages.length > 0) {
+        this.transcriptStore.appendMessages(record.metadata.id, appendedMessages);
+      } else if (committedMessages.length > prevLength) {
+        this.transcriptStore.appendMessages(
+          record.metadata.id,
+          committedMessages.slice(prevLength),
+        );
+      } else if (committedMessages.length < prevLength) {
+        this.transcriptStore.saveMessagesReplaced(record.metadata.id, record.messages, 'sync');
+      }
+    }
   }
 
   abort(sessionId: string): boolean {
@@ -245,6 +308,7 @@ export class SessionManager {
     record.metadata.status = 'closed';
     record.metadata.closedAt = now;
     record.metadata.updatedAt = now;
+    this.transcriptStore?.saveSessionClosed({ ...record.metadata });
 
     return { ...record.metadata };
   }
@@ -258,6 +322,7 @@ export class SessionManager {
     const deleted = { ...record.metadata };
     record.queue.clear();
     this.sessions.delete(record.metadata.id);
+    this.transcriptStore?.deleteSession(record.metadata.id);
     return deleted;
   }
 }

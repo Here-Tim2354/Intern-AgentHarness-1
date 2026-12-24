@@ -8,6 +8,7 @@ import type { SessionMetadata, SessionSnapshot } from './session.js';
 export interface SessionResourceLifecycle {
   readonly name: string;
   onSessionCreate(session: SessionMetadata): void;
+  onSessionRestore?(session: SessionMetadata): void;
   onSessionClose(session: SessionMetadata): void;
   onSessionDelete(session: SessionMetadata): void;
   hasSession?(sessionId: string): boolean;

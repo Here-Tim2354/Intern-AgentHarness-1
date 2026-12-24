@@ -10,6 +10,7 @@ export {
   type AutoCompactionHookOptions,
 } from './compaction-hook.js';
 export {
+  DEFAULT_MEMORY_BRIEF_MAX_CHARS,
   createMemoryIndexHook,
   type MemoryIndexHookOptions,
 } from './memory-hook.js';

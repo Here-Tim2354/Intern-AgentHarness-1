@@ -167,6 +167,8 @@ export interface MemoryDreamLoopParams {
   userId: string;
   projectPath?: string;
   store: MemoryStore;
+  /** 可选会话记录存储，供整理循环按需检索和查阅历史会话文件 */
+  sessionStore?: import('./session.js').SessionTranscriptStore;
   llm?: LLMClient;
   maxSteps?: number;
   maxMutations?: number;

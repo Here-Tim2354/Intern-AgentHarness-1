@@ -27,6 +27,7 @@ import type {
   SessionResourceLifecycle,
   SessionSnapshot,
   SessionSubmitResult,
+  SessionTranscriptStore,
   Tool,
   ToolDefinition,
   TraceUnsubscribe,
@@ -44,6 +45,8 @@ export interface AgentRuntimeOptions {
   sessionResources?: readonly SessionResourceLifecycle[];
   /** 用户级跨会话记忆存储（不绑定单会话销毁周期） */
   memoryStore?: MemoryStore;
+  /** 可选会话记录持久化与检索存储（启动时自动恢复已有会话并同步附属资源） */
+  sessionTranscriptStore?: SessionTranscriptStore;
   systemPrompt?: string;
   maxSteps?: number;
   temperature?: number;
@@ -91,6 +94,7 @@ export class AgentRuntime {
   private readonly resources = new Map<string, SessionResourceLifecycle>();
   private readonly traceHub = new TraceHub();
   private readonly memoryStore?: MemoryStore;
+  private readonly sessionTranscriptStore?: SessionTranscriptStore;
   private readonly activeDreamRuns = new Map<string, Promise<MemoryDreamResult>>();
   private dreamTimer?: ReturnType<typeof setInterval>;
   private readonly systemPrompt: string;
@@ -102,10 +106,14 @@ export class AgentRuntime {
     this.registry = options.registry ?? new ToolRegistry();
     this.hooks = options.hooks ?? new HookRegistry();
     this.memoryStore = options.memoryStore;
+    this.sessionTranscriptStore = options.sessionTranscriptStore;
     this.systemPrompt = options.systemPrompt ?? DEFAULT_SYSTEM_PROMPT;
     this.maxSteps = options.maxSteps;
     this.temperature = options.temperature;
-    this.sessions = new SessionManager({ systemPrompt: this.systemPrompt });
+    this.sessions = new SessionManager({
+      systemPrompt: this.systemPrompt,
+      transcriptStore: this.sessionTranscriptStore,
+    });
 
     if (options.tools?.length) {
       this.registry.registerMany(options.tools);
@@ -118,6 +126,26 @@ export class AgentRuntime {
     if (options.onTrace) {
       this.traceHub.subscribe(options.onTrace);
     }
+    if (this.sessionTranscriptStore) {
+      this.restorePersistedSessions();
+    }
+  }
+
+  private restorePersistedSessions(): SessionMetadata[] {
+    const restored = this.sessions.restoreFromStore();
+    for (const meta of restored) {
+      for (const resource of this.resources.values()) {
+        if (resource.onSessionRestore) {
+          resource.onSessionRestore(meta);
+        } else if (!resource.hasSession?.(meta.id)) {
+          resource.onSessionCreate(meta);
+          if (meta.status === 'closed') {
+            resource.onSessionClose(meta);
+          }
+        }
+      }
+    }
+    return restored;
   }
 
   // -------------------- 扩展装配与观测 --------------------
@@ -170,6 +198,10 @@ export class AgentRuntime {
 
   getMemoryStore(): MemoryStore | undefined {
     return this.memoryStore;
+  }
+
+  getSessionTranscriptStore(): SessionTranscriptStore | undefined {
+    return this.sessionTranscriptStore;
   }
 
   subscribeTrace(sink: TraceSink): TraceUnsubscribe {
@@ -313,7 +345,7 @@ export class AgentRuntime {
       onTrace: this.traceHub.createSink(),
     })
       .then((result) => {
-        this.sessions.finishRun(metadata.id, result.messages);
+        this.sessions.finishRun(metadata.id, result.messages, result.newMessages);
         return result;
       })
       .catch((err) => {
@@ -461,6 +493,7 @@ export class AgentRuntime {
       userId,
       projectPath,
       store: this.memoryStore,
+      sessionStore: this.sessionTranscriptStore,
       llm: options.llm ?? this.llm,
       maxSteps: options.maxSteps,
       maxMutations: options.maxMutations,

@@ -208,6 +208,14 @@ export function createTodoSessionResource(store: TodoStore): SessionResourceLife
     onSessionCreate(session) {
       store.createForSession(session.id);
     },
+    onSessionRestore(session) {
+      if (!store.hasSession(session.id)) {
+        store.createForSession(session.id);
+        if (session.status === 'closed') {
+          store.closeForSession(session.id);
+        }
+      }
+    },
     onSessionClose(session) {
       store.closeForSession(session.id);
     },

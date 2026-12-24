@@ -7,6 +7,7 @@ import type {
   MemoryScope,
   MemoryStatus,
   MemoryStore,
+  SessionTranscriptStore,
   Tool,
 } from '../types/index.js';
 
@@ -58,31 +59,53 @@ function assertExactScope(entry: MemoryEntry, targetProjectPath?: string): void 
  * - 强制从 ToolExecutionContext 读取 userId 与 projectPath，Schema 禁止模型自填身份或项目路径
  * - list / search 返回精简摘要（L0/L1），read 按需读取完整正文（L2）
  */
+export interface MemoryToolOptions {
+  now?: () => Date;
+  /** 可选会话记录存储，提供 list_sessions / search_sessions / read_session 历史会话检索 */
+  sessionStore?: SessionTranscriptStore;
+}
+
 export function createMemoryTool(
   store: MemoryStore,
-  options?: { now?: () => Date },
+  options?: MemoryToolOptions,
 ): Tool {
   const getNow = options?.now ?? (() => new Date());
+  const sessionStore = options?.sessionStore;
 
   return {
     name: 'memory',
     description:
-      '管理当前用户的跨会话长期记忆（支持按项目路径隔离与全局共享）。支持查看索引(list)、相关性检索(search)、读取全文(read)、写入(save)、更新(update)、冲突替代(supersede)与显式删除(delete)。',
+      '管理当前用户的跨会话长期记忆并支持检索历史会话文件（按项目路径隔离与全局共享）。支持记忆的 list / search / read / save / update / supersede / delete，以及历史会话的 list_sessions / search_sessions / read_session。',
     parameters: {
       type: 'object',
       properties: {
         action: {
           type: 'string',
-          description: '要执行的记忆操作',
-          enum: ['list', 'search', 'read', 'save', 'update', 'supersede', 'delete'],
+          description: '要执行的记忆或历史会话检索操作',
+          enum: [
+            'list',
+            'search',
+            'read',
+            'save',
+            'update',
+            'supersede',
+            'delete',
+            'list_sessions',
+            'search_sessions',
+            'read_session',
+          ],
         },
         id: {
           type: 'string',
           description: '目标记忆 ID（read / update / supersede / delete 时必填）',
         },
+        targetSessionId: {
+          type: 'string',
+          description: '目标历史会话 ID（read_session 时必填）',
+        },
         query: {
           type: 'string',
-          description: '检索关键词或问题（search 时必填）',
+          description: '检索关键词或问题（search / search_sessions 时必填）',
         },
         scope: {
           type: 'string',
@@ -125,6 +148,15 @@ export function createMemoryTool(
         ttlDays: {
           type: 'number',
           description: '自定义有效天数（<=0 表示清除过期时间）',
+        },
+        offset: {
+          type: 'integer',
+          description: 'read_session 起始消息下标（默认 0）',
+          minimum: 0,
+        },
+        excludeCurrentSession: {
+          type: 'boolean',
+          description: 'search_sessions 时是否排除当前会话，默认 false',
         },
         limit: {
           type: 'integer',
@@ -305,6 +337,60 @@ export function createMemoryTool(
           return { action, deletedId: deleted.id, title: deleted.title };
         }
 
+        case 'list_sessions': {
+          if (!sessionStore) {
+            throw new Error('当前未启用会话记录存储，无法列出历史会话');
+          }
+          const scope = (args.scope as MemoryScope | undefined) ?? 'all';
+          const limit = typeof args.limit === 'number' ? args.limit : 20;
+          const items = sessionStore.listTranscripts({
+            userId,
+            projectPath: sessionProjectPath,
+            scope,
+            limit,
+          });
+          return { action, scope, count: items.length, items };
+        }
+
+        case 'search_sessions': {
+          if (!sessionStore) {
+            throw new Error('当前未启用会话记录存储，无法检索历史会话');
+          }
+          if (typeof args.query !== 'string' || !args.query.trim()) {
+            throw new Error('执行 search_sessions 时必须提供非空的 query');
+          }
+          const scope = (args.scope as MemoryScope | undefined) ?? 'all';
+          const limit = typeof args.limit === 'number' ? args.limit : 5;
+          const excludeSessionId =
+            args.excludeCurrentSession === true ? context.sessionId : undefined;
+          const hits = sessionStore.searchTranscripts({
+            userId,
+            projectPath: sessionProjectPath,
+            scope,
+            query: args.query,
+            excludeSessionId,
+            limit,
+          });
+          return { action, query: args.query.trim(), count: hits.length, items: hits };
+        }
+
+        case 'read_session': {
+          if (!sessionStore) {
+            throw new Error('当前未启用会话记录存储，无法读取历史会话');
+          }
+          if (typeof args.targetSessionId !== 'string' || !args.targetSessionId.trim()) {
+            throw new Error('执行 read_session 时必须提供 targetSessionId');
+          }
+          const offset = typeof args.offset === 'number' ? args.offset : 0;
+          const limit = typeof args.limit === 'number' ? args.limit : 20;
+          const page = sessionStore.readTranscript(userId, args.targetSessionId, {
+            projectPath: sessionProjectPath,
+            offset,
+            limit,
+          });
+          return { action, session: page };
+        }
+
         default:
           throw new Error(`不支持的 memory action: ${action}`);
       }
@@ -317,6 +403,8 @@ export interface MemoryDreamToolOptions {
   maxMutations?: number;
   now?: () => Date;
   onMutation?: (type: keyof MemoryDreamMutationCounts) => void;
+  /** 可选会话记录存储，允许整理循环只读检索当前作用域的历史会话 */
+  sessionStore?: SessionTranscriptStore;
 }
 
 /**
@@ -331,6 +419,7 @@ export function createMemoryDreamTool(
 ): Tool {
   const maxMutations = Math.max(1, options.maxMutations ?? 30);
   const getNow = options.now ?? (() => new Date());
+  const sessionStore = options.sessionStore;
   let mutationCount = 0;
 
   const consumeMutationBudget = (type: keyof MemoryDreamMutationCounts): void => {
@@ -344,13 +433,13 @@ export function createMemoryDreamTool(
   return {
     name: 'memory_dream',
     description:
-      '记忆整理专用工具，在当前用户与项目作用域内拥有完整增删查改与整理权限：list、search、read、save、update、delete、merge、supersede、archive、promote。',
+      '记忆整理专用工具，在当前用户与项目作用域内拥有完整记忆增删查改与整理权限（list / search / read / save / update / delete / merge / supersede / archive / promote），并支持只读查阅同作用域历史会话（list_sessions / search_sessions / read_session）。',
     parameters: {
       type: 'object',
       properties: {
         action: {
           type: 'string',
-          description: '要执行的记忆整理操作',
+          description: '要执行的记忆整理或历史会话只读操作',
           enum: [
             'list',
             'search',
@@ -362,11 +451,18 @@ export function createMemoryDreamTool(
             'supersede',
             'archive',
             'promote',
+            'list_sessions',
+            'search_sessions',
+            'read_session',
           ],
         },
         id: {
           type: 'string',
           description: '目标记忆 ID（read / update / delete / supersede / archive / promote 必填）',
+        },
+        targetSessionId: {
+          type: 'string',
+          description: '目标历史会话 ID（read_session 时必填）',
         },
         sourceIds: {
           type: 'array',
@@ -375,7 +471,7 @@ export function createMemoryDreamTool(
         },
         query: {
           type: 'string',
-          description: '检索关键词（search 必填）',
+          description: '检索关键词（search / search_sessions 必填）',
         },
         status: {
           type: 'string',
@@ -417,6 +513,11 @@ export function createMemoryDreamTool(
         toGlobal: {
           type: 'boolean',
           description: '仅 promote 可用：是否同时提升为用户全局记忆',
+        },
+        offset: {
+          type: 'integer',
+          description: 'read_session 起始消息下标（默认 0）',
+          minimum: 0,
         },
         limit: {
           type: 'integer',
@@ -667,6 +768,56 @@ export function createMemoryDreamTool(
             now,
           );
           return { action, entry: toMemorySummary(promoted) };
+        }
+
+        case 'list_sessions': {
+          if (!sessionStore) {
+            throw new Error('当前未启用会话记录存储，无法列出历史会话');
+          }
+          const limit = typeof args.limit === 'number' ? args.limit : 20;
+          const items = sessionStore.listTranscripts({
+            userId,
+            projectPath: targetProjectPath,
+            scope: exactScope,
+            limit,
+          });
+          return { action, projectPath: targetProjectPath ?? '(global)', count: items.length, items };
+        }
+
+        case 'search_sessions': {
+          if (!sessionStore) {
+            throw new Error('当前未启用会话记录存储，无法检索历史会话');
+          }
+          if (typeof args.query !== 'string' || !args.query.trim()) {
+            throw new Error('执行 search_sessions 时必须提供非空的 query');
+          }
+          const limit = typeof args.limit === 'number' ? args.limit : 5;
+          const hits = sessionStore.searchTranscripts({
+            userId,
+            projectPath: targetProjectPath,
+            scope: exactScope,
+            query: args.query,
+            limit,
+          });
+          return { action, query: args.query.trim(), count: hits.length, items: hits };
+        }
+
+        case 'read_session': {
+          if (!sessionStore) {
+            throw new Error('当前未启用会话记录存储，无法读取历史会话');
+          }
+          if (typeof args.targetSessionId !== 'string' || !args.targetSessionId.trim()) {
+            throw new Error('执行 read_session 时必须提供 targetSessionId');
+          }
+          const offset = typeof args.offset === 'number' ? args.offset : 0;
+          const limit = typeof args.limit === 'number' ? args.limit : 20;
+          const page = sessionStore.readTranscript(userId, args.targetSessionId, {
+            projectPath: targetProjectPath,
+            exactScope: true,
+            offset,
+            limit,
+          });
+          return { action, session: page };
         }
 
         default:

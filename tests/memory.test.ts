@@ -321,12 +321,14 @@ describe('memory 工具与 AgentRuntime 跨会话召回及权限拦截', () => {
     }
   });
 
-  it('可选 memoryIndexHook 仅向 before_current_user 注入短标题索引且不污染持久化历史', async () => {
-    const llm = new ScriptedLLMClient([{ content: '收到，直接按简短风格回答。', toolCalls: [] }]);
+  it('createDefaultRuntime 默认启用简要记忆 Hook，随系统提示词注入、不污染历史且严格不超过 4000 字', async () => {
+    const llm = new ScriptedLLMClient([
+      { content: '收到，直接按简短风格回答。', toolCalls: [] },
+      { content: '超量记忆测试通过。', toolCalls: [] },
+    ]);
     const { runtime, memoryStore } = createDefaultRuntime({
       llm,
       weatherProvider: new MockWeatherProvider(),
-      memoryIndexHook: true,
     });
 
     try {
@@ -334,28 +336,45 @@ describe('memory 工具与 AgentRuntime 跨会话召回及权限拦截', () => {
         userId: 'tim',
         kind: 'semantic',
         title: '回答偏好',
-        content: '这一段详细正文不应直接塞进 L0 索引提示里。',
+        content: '回答保持简短直接，不使用比喻和多余客套。',
         tags: ['风格'],
       });
 
       runtime.createSession({ id: 'idx-1', userId: 'tim' });
-      const res = await runtime.chat('idx-1', '你好');
-      expect(res.status).toBe('completed');
+      const res1 = await runtime.chat('idx-1', '你好');
+      expect(res1.status).toBe('completed');
 
-      const reqMessages = llm.requests[0]!.messages;
-      // 静态 system 消息未被改写
-      expect(reqMessages[0]?.role).toBe('system');
-      expect(reqMessages[0]?.content).not.toContain('[可用记忆标题索引]');
-      // 当前 user 消息附带 L0 标题索引，不包含完整正文
-      const lastMsg = reqMessages.at(-1)!;
-      expect(lastMsg.role).toBe('user');
-      expect(lastMsg.content).toContain('[可用记忆标题索引]');
-      expect(lastMsg.content).toContain('回答偏好');
-      expect(lastMsg.content).not.toContain('不应直接塞进 L0 索引');
-      // 持久化历史未被索引文本污染
+      const req1Messages = llm.requests[0]!.messages;
+      // 静态 system 消息保持原样，紧随其后的独立 system 块注入简要记忆
+      expect(req1Messages[0]?.role).toBe('system');
+      expect(req1Messages[0]?.content).not.toContain('[简要长期记忆]');
+      expect(req1Messages[1]?.role).toBe('system');
+      expect(req1Messages[1]?.content).toContain('[简要长期记忆]');
+      expect(req1Messages[1]?.content).toContain('回答偏好');
+      expect(req1Messages[1]!.content!.length).toBeLessThanOrEqual(4000);
+      // 持久化历史未被注入文本污染
       expect(
-        runtime.getMessages('idx-1').some((m) => m.content?.includes('[可用记忆标题索引]')),
+        runtime.getMessages('idx-1').some((m) => m.content?.includes('[简要长期记忆]')),
       ).toBe(false);
+
+      // 写入大量记忆验证 4000 字硬上限
+      for (let i = 0; i < 60; i += 1) {
+        memoryStore.save({
+          userId: 'tim',
+          kind: 'semantic',
+          title: `长期规范条目编号_${i}`,
+          content: `这是第 ${i} 条很长的项目工程规范和背景说明，`.repeat(8),
+          tags: ['规范', `tag${i}`],
+        });
+      }
+
+      const res2 = await runtime.chat('idx-1', '再测试一次上限');
+      expect(res2.status).toBe('completed');
+      const briefMsg = llm.requests[1]!.messages[1]!;
+      expect(briefMsg.role).toBe('system');
+      expect(briefMsg.content).toContain('[简要长期记忆]');
+      expect(briefMsg.content).toContain('部分记忆因长度上限省略');
+      expect(briefMsg.content!.length).toBeLessThanOrEqual(4000);
     } finally {
       runtime.dispose();
     }

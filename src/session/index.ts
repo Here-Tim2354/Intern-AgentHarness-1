@@ -5,3 +5,8 @@ export {
   type ActiveSessionRunContext,
   type SessionManagerOptions,
 } from './manager.js';
+export {
+  FileSessionTranscriptStore,
+  InMemorySessionTranscriptStore,
+  type FileSessionTranscriptStoreOptions,
+} from './transcript-store.js';

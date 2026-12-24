@@ -164,8 +164,21 @@ export async function runMemoryDreamLoop(
     limit: 100,
     now,
   });
+  const scopedSessions = params.sessionStore
+    ? params.sessionStore.listTranscripts({
+        userId,
+        projectPath,
+        scope: exactScope,
+        limit: 20,
+      })
+    : [];
 
-  if (scopedEntries.length === 0 && mutations.expiredSwept === 0 && mutations.evicted === 0) {
+  if (
+    scopedEntries.length === 0 &&
+    scopedSessions.length === 0 &&
+    mutations.expiredSwept === 0 &&
+    mutations.evicted === 0
+  ) {
     const summary = '当前作用域暂无可整理记忆。';
     params.store.markDreamCompleted(userId, projectPath, summary, now);
     logger.record(sessionId, 0, 'memory_dream_skipped', {
@@ -215,6 +228,7 @@ export async function runMemoryDreamLoop(
   const dreamTool = createMemoryDreamTool(params.store, {
     maxMutations,
     now: () => now,
+    sessionStore: params.sessionStore,
     onMutation: (type) => {
       mutations[type] += 1;
     },

@@ -1,4 +1,4 @@
-import type { MemoryStore, Tool } from '../types/index.js';
+import type { MemoryStore, SessionTranscriptStore, Tool } from '../types/index.js';
 import { createCalculatorTool } from './calculator.js';
 import { createMemoryTool } from './memory.js';
 import { TodoStore, createTodoTool } from './todo.js';
@@ -18,6 +18,7 @@ export {
   createMemoryDreamTool,
   createMemoryTool,
   type MemoryDreamToolOptions,
+  type MemoryToolOptions,
 } from './memory.js';
 export {
   MockWeatherProvider,
@@ -33,6 +34,7 @@ export interface DefaultToolsOptions {
   todoStore?: TodoStore;
   weatherProvider?: WeatherProvider;
   memoryStore?: MemoryStore;
+  sessionStore?: SessionTranscriptStore;
 }
 
 export function createDefaultTools(
@@ -44,6 +46,7 @@ export function createDefaultTools(
   const todoStore = options instanceof TodoStore ? options : (options.todoStore ?? new TodoStore());
   const weatherProvider = options instanceof TodoStore ? undefined : options.weatherProvider;
   const memoryStore = options instanceof TodoStore ? undefined : options.memoryStore;
+  const sessionStore = options instanceof TodoStore ? undefined : options.sessionStore;
 
   const tools: Tool[] = [
     createTodoTool(todoStore),
@@ -51,7 +54,7 @@ export function createDefaultTools(
     createWeatherTool(weatherProvider),
   ];
   if (memoryStore) {
-    tools.push(createMemoryTool(memoryStore));
+    tools.push(createMemoryTool(memoryStore, { sessionStore }));
   }
 
   return {

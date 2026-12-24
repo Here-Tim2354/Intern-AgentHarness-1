@@ -51,6 +51,7 @@ function printHelp(): void {
 async function main(): Promise<void> {
   const maxSteps = process.env.AGENT_MAX_STEPS ? Number(process.env.AGENT_MAX_STEPS) : 8;
   const dbPath = process.env.AGENT_MEMORY_DB?.trim() || ':memory:';
+  const sessionsDir = process.env.AGENT_SESSIONS_DIR?.trim() || undefined;
   const projectPath = process.env.AGENT_PROJECT_PATH?.trim() || undefined;
   const dreamIntervalMinRaw = process.env.AGENT_MEMORY_DREAM_INTERVAL_MIN;
   const dreamIntervalMs =
@@ -61,24 +62,36 @@ async function main(): Promise<void> {
   const { runtime, todoStore, memoryStore } = createDefaultRuntime({
     maxSteps: Number.isFinite(maxSteps) ? maxSteps : 8,
     memoryStoreOptions: { dbPath },
+    sessionsDir,
     memoryDreamSchedule: dreamIntervalMs > 0 ? { intervalMs: dreamIntervalMs } : false,
     onTrace: printTrace,
   });
 
-  const initial = runtime.createSession({
-    id: 'win-1',
-    title: '窗口1',
-    projectPath,
-  });
-  let activeSessionId = initial.id;
+  const restoredSessions = runtime
+    .listSessions()
+    .sort((a, b) => b.metadata.updatedAt.localeCompare(a.metadata.updatedAt));
+  const resumable = restoredSessions.find((s) => s.metadata.status !== 'closed');
+  let activeSessionId: string;
+  if (resumable) {
+    activeSessionId = resumable.metadata.id;
+  } else {
+    const initial = runtime.createSession({
+      id: runtime.hasSession('win-1') ? undefined : 'win-1',
+      title: '窗口1',
+      projectPath,
+    });
+    activeSessionId = initial.id;
+  }
 
   const rl = readline.createInterface({ input, output });
   const dreamInfo =
     dreamIntervalMs > 0
       ? `自动整理：每 ${Math.round(dreamIntervalMs / 60_000)} 分钟`
       : '自动整理：已关闭';
+  const sessionStorageInfo = sessionsDir ? `会话目录：${sessionsDir}` : '会话存储：内存';
+  const resumeHint = restoredSessions.length > 0 ? `，已恢复 ${restoredSessions.length} 个历史会话` : '';
   console.log(
-    `Agent Runtime CLI 已启动，当前会话：${activeSessionId}（记忆库：${dbPath}，${dreamInfo}）。输入 /help 查看指令。`,
+    `Agent Runtime CLI 已启动，当前会话：${activeSessionId}（记忆库：${dbPath}，${sessionStorageInfo}，${dreamInfo}${resumeHint}）。输入 /help 查看指令。`,
   );
 
   try {

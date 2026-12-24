@@ -7,6 +7,10 @@ import {
 import { OpenAIAdapter } from '../llm/client.js';
 import { SqliteMemoryStore, type SqliteMemoryStoreOptions } from '../memory/index.js';
 import {
+  FileSessionTranscriptStore,
+  InMemorySessionTranscriptStore,
+} from '../session/transcript-store.js';
+import {
   TodoStore,
   createDefaultTools,
   createTodoSessionResource,
@@ -19,6 +23,7 @@ import type {
   LLMClient,
   MemoryStore,
   SessionResourceLifecycle,
+  SessionTranscriptStore,
   Tool,
 } from '../types/index.js';
 import {
@@ -42,7 +47,11 @@ export interface DefaultRuntimeOptions {
   memoryStore?: MemoryStore;
   /** 传给默认 SqliteMemoryStore 的配置（如 dbPath、maxActivePerScope） */
   memoryStoreOptions?: SqliteMemoryStoreOptions;
-  /** 可选开启轻量记忆标题索引 Hook（before_current_user），默认关闭保持纯 Tool 模式 */
+  /** 可选本地会话记录落盘目录（传路径时按 `<dir>/<sessionId>.jsonl` 持久化并启动自动恢复） */
+  sessionsDir?: string;
+  /** 可选外部注入会话记录存储；缺省时根据 sessionsDir 自动选用文件或内存实现 */
+  sessionTranscriptStore?: SessionTranscriptStore;
+  /** 简要记忆注入 Hook（默认开启，紧随系统提示词注入且上限 4000 字；传 false 关闭） */
   memoryIndexHook?: boolean | MemoryIndexHookOptions;
   /** 可选开启周期性记忆整理调度器（传 true 默认每 30 分钟，也可传自定义间隔） */
   memoryDreamSchedule?: boolean | MemoryDreamSchedulerOptions;
@@ -63,14 +72,16 @@ export interface DefaultRuntimeBundle {
   runtime: AgentRuntime;
   todoStore: TodoStore;
   memoryStore: MemoryStore;
+  sessionStore: SessionTranscriptStore;
 }
 
 /**
  * 组装默认开箱即用的 AgentRuntime 实例：
- * - 默认工具：todo、calculator、weather、memory
+ * - 默认工具：todo、calculator、weather、memory（支持历史会话文件检索）
  * - 默认会话资源：TodoStore 1-to-1 生命周期绑定
+ * - 默认会话记录存储：配置 sessionsDir 时写盘 JSONL，未配置时使用内存检索存储
  * - 默认记忆存储：基于 node:sqlite 的 SqliteMemoryStore
- * - 默认 Hook：工具输出截断（可选挂载自动上下文压缩与记忆标题索引 Hook）
+ * - 默认 Hook：工具输出截断 + 简要记忆注入（上限 4000 字，可选挂载自动上下文压缩）
  */
 export function createDefaultRuntime(
   options: DefaultRuntimeOptions = {},
@@ -78,10 +89,16 @@ export function createDefaultRuntime(
   const llm = options.llm ?? new OpenAIAdapter();
   const todoStore = options.todoStore ?? new TodoStore();
   const memoryStore = options.memoryStore ?? new SqliteMemoryStore(options.memoryStoreOptions);
+  const sessionStore =
+    options.sessionTranscriptStore ??
+    (options.sessionsDir
+      ? new FileSessionTranscriptStore({ dir: options.sessionsDir })
+      : new InMemorySessionTranscriptStore());
   const { tools } = createDefaultTools({
     todoStore,
     weatherProvider: options.weatherProvider,
     memoryStore,
+    sessionStore,
   });
 
   const runtime = new AgentRuntime({
@@ -92,6 +109,7 @@ export function createDefaultRuntime(
       ...(options.extraSessionResources ?? []),
     ],
     memoryStore,
+    sessionTranscriptStore: sessionStore,
     systemPrompt: options.systemPrompt,
     maxSteps: options.maxSteps,
     temperature: options.temperature,
@@ -103,7 +121,7 @@ export function createDefaultRuntime(
     runtime.registerHook(createToolOutputTruncationHook(maxChars));
   }
 
-  if (options.memoryIndexHook) {
+  if (options.memoryIndexHook !== false) {
     const indexOpts =
       typeof options.memoryIndexHook === 'object' ? options.memoryIndexHook : undefined;
     runtime.registerHook(createMemoryIndexHook(memoryStore, indexOpts));
@@ -134,5 +152,5 @@ export function createDefaultRuntime(
     runtime.startMemoryDreamScheduler(scheduleOpts);
   }
 
-  return { runtime, todoStore, memoryStore };
+  return { runtime, todoStore, memoryStore, sessionStore };
 }
