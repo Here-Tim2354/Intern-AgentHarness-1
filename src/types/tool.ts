@@ -26,6 +26,8 @@ export interface ToolDefinition {
 
 export interface ToolExecutionContext {
   sessionId: string;
+  userId: string;
+  projectPath?: string;
   step: number;
   signal?: AbortSignal;
 }

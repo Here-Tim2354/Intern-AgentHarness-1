@@ -2,6 +2,8 @@ import type { LLMClient } from './llm.js';
 import type { Message, UserMessage } from './message.js';
 import type { TraceEvent } from './trace.js';
 
+export const COMPACTION_SUMMARY_MARKER = '[历史对话摘要]';
+
 export type AgentRunStatus = 'completed' | 'max_steps_exceeded' | 'aborted' | 'error';
 
 export interface AgentRunResult {

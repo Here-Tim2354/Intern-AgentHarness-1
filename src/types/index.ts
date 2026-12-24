@@ -5,3 +5,5 @@ export * from './trace.js';
 export * from './hook.js';
 export * from './loop.js';
 export * from './session.js';
+export * from './runtime.js';
+export * from './memory.js';

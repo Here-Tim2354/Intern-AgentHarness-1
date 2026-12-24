@@ -1,4 +1,7 @@
-import type { TodoSessionState, Tool } from '../types/index.js';
+import { validateSessionId } from '../session/id.js';
+import type { SessionResourceLifecycle, TodoSessionState, Tool } from '../types/index.js';
+
+export { validateSessionId };
 
 export interface TodoItem {
   id: number;
@@ -14,19 +17,6 @@ interface TodoBucket {
   nextId: number;
   createdAt: string;
   closedAt?: string;
-}
-
-const SESSION_ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
-
-export function validateSessionId(sessionId: string): string {
-  const clean = sessionId.trim();
-  if (!clean) {
-    throw new Error('sessionId 不能为空');
-  }
-  if (!SESSION_ID_PATTERN.test(clean)) {
-    throw new Error(`非法 sessionId "${sessionId}"，仅允许 1-64 位字母、数字、下划线或连字符`);
-  }
-  return clean;
 }
 
 export class TodoStore {
@@ -204,6 +194,75 @@ export function createTodoTool(store: TodoStore): Tool {
         default:
           throw new Error(`不支持的 todo action: ${action}`);
       }
+    },
+  };
+}
+
+/**
+ * 将 TodoStore 适配为标准的 SessionResourceLifecycle，
+ * 交给 AgentRuntime 在会话创建、校验、关闭、删除和一致性核查时统一驱动。
+ */
+export function createTodoSessionResource(store: TodoStore): SessionResourceLifecycle {
+  return {
+    name: 'todo',
+    onSessionCreate(session) {
+      store.createForSession(session.id);
+    },
+    onSessionClose(session) {
+      store.closeForSession(session.id);
+    },
+    onSessionDelete(session) {
+      if (store.hasSession(session.id)) {
+        store.destroyForSession(session.id);
+      }
+    },
+    hasSession(sessionId) {
+      return store.hasSession(sessionId);
+    },
+    assertSessionReady(session) {
+      const state = store.getSessionState(session.id);
+      if (state !== 'active') {
+        throw new Error(
+          `会话 "${session.id}" 与待办列表绑定状态异常（todoState=${String(state)}）`,
+        );
+      }
+    },
+    verifyConsistency(sessions) {
+      const issues: string[] = [];
+      const sessionIds = new Set(sessions.map((s) => s.id));
+
+      for (const session of sessions) {
+        const state = store.getSessionState(session.id);
+        if (!state) {
+          issues.push(`会话 "${session.id}" 缺少对应的待办列表`);
+          continue;
+        }
+        const expected = session.status === 'closed' ? 'closed' : 'active';
+        if (state !== expected) {
+          issues.push(
+            `会话 "${session.id}" 状态 (${session.status}) 与待办状态 (${state}) 不一致`,
+          );
+        }
+      }
+
+      for (const todoId of store.listSessionIds()) {
+        if (!sessionIds.has(todoId)) {
+          issues.push(`待办列表 "${todoId}" 缺少对应的会话（孤儿数据）`);
+        }
+      }
+
+      return issues;
+    },
+    getSessionSummary(sessionId) {
+      if (!store.hasSession(sessionId)) {
+        return undefined;
+      }
+      const items = store.list(sessionId);
+      const pendingCount = items.filter((item) => !item.done).length;
+      return {
+        count: items.length,
+        pendingCount,
+      };
     },
   };
 }

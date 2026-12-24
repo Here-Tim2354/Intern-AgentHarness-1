@@ -1,9 +1,14 @@
 import { TraceLogger } from '../trace/logger.js';
-import type { CompactionLoopParams, CompactionResult, Message } from '../types/index.js';
+import {
+  COMPACTION_SUMMARY_MARKER,
+  type CompactionLoopParams,
+  type CompactionResult,
+  type Message,
+} from '../types/index.js';
 import { COMPACTION_SYSTEM_PROMPT } from './prompts.js';
 
 export const COMPACTION_LOOP_NAME = 'compaction';
-export const COMPACTION_SUMMARY_MARKER = '[历史对话摘要]';
+export { COMPACTION_SUMMARY_MARKER };
 
 export interface MessageTurnSplit {
   systemMessages: Message[];

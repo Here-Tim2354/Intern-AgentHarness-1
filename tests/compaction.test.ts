@@ -1,15 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { HookRegistry, createAutoCompactionHook } from '../src/hooks/index.js';
 import {
   COMPACTION_SUMMARY_MARKER,
   runCompactionLoop,
   splitMessagesByTurnBoundary,
 } from '../src/loops/index.js';
-import { SessionManager } from '../src/session/index.js';
-import { TodoStore, createDefaultTools } from '../src/tools/index.js';
-import { ToolRegistry } from '../src/tools/registry.js';
+import { createDefaultRuntime } from '../src/runtime/index.js';
 import { MockWeatherProvider } from '../src/tools/weather.js';
-import type { Message } from '../src/types/index.js';
+import type { Message, TraceEvent } from '../src/types/index.js';
 import { ScriptedLLMClient } from './fake-llm.js';
 
 describe('独立压缩循环 runCompactionLoop', () => {
@@ -102,11 +99,7 @@ describe('独立压缩循环 runCompactionLoop', () => {
     expect(result.messages[1]?.content).toContain('预算 5000 元');
   });
 
-  it('通过 AutoCompactionHook 挂载在主循环上，超阈值自动压缩并保留后续追问记忆', async () => {
-    const todoStore = new TodoStore();
-    const { tools } = createDefaultTools({ todoStore, weatherProvider: new MockWeatherProvider() });
-    const registry = new ToolRegistry().registerMany(tools);
-
+  it('通过 AutoCompactionHook 挂载在 AgentRuntime 上，超阈值自动压缩并把压缩 Trace 汇入 TraceHub', async () => {
     const compactionLlm = new ScriptedLLMClient([
       { content: '用户目标是准备周五上线发布，核心约束是必须在 18:00 前完成回归。', toolCalls: [] },
     ]);
@@ -118,42 +111,43 @@ describe('独立压缩循环 runCompactionLoop', () => {
     ]);
 
     let compactionTriggeredCount = 0;
-    const hooks = new HookRegistry().register(
-      createAutoCompactionHook({
+    const observedTraces: TraceEvent[] = [];
+    const { runtime } = createDefaultRuntime({
+      llm: mainLlm,
+      weatherProvider: new MockWeatherProvider(),
+      autoCompaction: {
         maxContextChars: 120,
         keepRecentTurns: 1,
         llm: compactionLlm,
         onCompacted: () => {
           compactionTriggeredCount += 1;
         },
-      }),
-    );
-
-    const manager = new SessionManager({
-      llm: mainLlm,
-      registry,
-      todoStore,
-      hooks,
+      },
+      onTrace: (event) => observedTraces.push(event),
     });
 
-    manager.createSession({ id: 'long-1' });
-    await manager.chat('long-1', '我们的目标是周五上线发布，必须在 18:00 前完成全量回归测试。');
-    await manager.chat('long-1', '补充一下，本地验证服务端口是 8787，数据库使用 SQLite。');
-    const r3 = await manager.chat('long-1', '我前面说的上线截止时间是几点？');
+    runtime.createSession({ id: 'long-1' });
+    await runtime.chat('long-1', '我们的目标是周五上线发布，必须在 18:00 前完成全量回归测试。');
+    await runtime.chat('long-1', '补充一下，本地验证服务端口是 8787，数据库使用 SQLite。');
+    const r3 = await runtime.chat('long-1', '我前面说的上线截止时间是几点？');
 
     expect(r3.status).toBe('completed');
     expect(compactionTriggeredCount).toBeGreaterThanOrEqual(1);
+    expect(
+      observedTraces.some((t) => t.loopName === 'compaction' && t.type === 'compaction_end'),
+    ).toBe(true);
+
     // 第 3 轮发给主模型的上下文包含压缩摘要，而不是把所有旧轮原文堆进去
     const thirdReq = mainLlm.requests[2]!;
     expect(thirdReq.messages.some((m) => m.content?.includes(COMPACTION_SUMMARY_MARKER))).toBe(true);
     expect(thirdReq.messages.some((m) => m.content?.includes('18:00'))).toBe(true);
 
     // 手动 compactSession 也能同步压缩持久化历史
-    const manual = await manager.compactSession('long-1', {
+    const manual = await runtime.compactSession('long-1', {
       keepRecentTurns: 1,
       llm: new ScriptedLLMClient([{ content: '手动压缩最终摘要', toolCalls: [] }]),
     });
     expect(manual.compacted).toBe(true);
-    expect(manager.getSession('long-1').hasCompactionSummary).toBe(true);
+    expect(runtime.getSession('long-1').hasCompactionSummary).toBe(true);
   });
 });

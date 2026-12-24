@@ -7,6 +7,8 @@ export type TodoSessionState = 'active' | 'closed';
 export interface SessionMetadata {
   id: string;
   userId: string;
+  /** 预留的项目路径作用域，供多工作区与项目级记忆隔离使用 */
+  projectPath?: string;
   title: string;
   status: SessionStatus;
   createdAt: string;
@@ -17,8 +19,6 @@ export interface SessionMetadata {
 export interface SessionSnapshot {
   metadata: SessionMetadata;
   messageCount: number;
-  todoCount: number;
-  pendingTodoCount: number;
   queuedSteers: number;
   queuedFollowUps: number;
   hasCompactionSummary: boolean;

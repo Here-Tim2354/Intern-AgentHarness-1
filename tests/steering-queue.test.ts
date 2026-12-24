@@ -1,23 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { SessionManager } from '../src/session/index.js';
-import { TodoStore, createDefaultTools } from '../src/tools/index.js';
-import { ToolRegistry } from '../src/tools/registry.js';
+import { createDefaultRuntime } from '../src/runtime/index.js';
 import { MockWeatherProvider } from '../src/tools/weather.js';
 import type { Tool } from '../src/types/index.js';
 import { ScriptedLLMClient, type ScriptedTurn } from './fake-llm.js';
 
-function createSteerManager(turns: ScriptedTurn[], extraTools: Tool[] = []) {
-  const todoStore = new TodoStore();
-  const { tools } = createDefaultTools({ todoStore, weatherProvider: new MockWeatherProvider() });
-  const registry = new ToolRegistry().registerMany([...tools, ...extraTools]);
+function createSteerRuntime(turns: ScriptedTurn[], extraTools: Tool[] = []) {
   const llm = new ScriptedLLMClient(turns);
-  const manager = new SessionManager({
+  const { runtime, todoStore } = createDefaultRuntime({
     llm,
-    registry,
-    todoStore,
+    weatherProvider: new MockWeatherProvider(),
+    extraTools,
     maxSteps: 8,
   });
-  return { manager, llm, todoStore, registry };
+  return { runtime, llm, todoStore };
 }
 
 describe('Session 排队与 CST-Pilot 强打断 Steering', () => {
@@ -28,7 +23,7 @@ describe('Session 排队与 CST-Pilot 强打断 Steering', () => {
       firstRequestStarted = resolve;
     });
 
-    const { manager, llm } = createSteerManager([
+    const { runtime, llm } = createSteerRuntime([
       // 第 1 次 LLM 调用故意挂起，等待被 steer 强打断
       async (req) => {
         firstRequestStarted();
@@ -44,14 +39,14 @@ describe('Session 排队与 CST-Pilot 强打断 Steering', () => {
       async () => ({ content: '已立刻转向：北京今天晴间多云 4°C。', toolCalls: [] }),
     ]);
 
-    manager.createSession({ id: 's-steer-llm' });
-    const started = manager.submit('s-steer-llm', '帮我写一份两千字的长报告', 'queue');
+    runtime.createSession({ id: 's-steer-llm' });
+    const started = runtime.submit('s-steer-llm', '帮我写一份两千字的长报告', 'queue');
     expect(started.disposition).toBe('started');
 
     await firstStartedGate;
 
     // 强打断转向
-    const steered = manager.steer('s-steer-llm', '别写了，直接告诉我北京天气');
+    const steered = runtime.steer('s-steer-llm', '别写了，直接告诉我北京天气');
     expect(steered.disposition).toBe('steered');
 
     const result = await started.runPromise!;
@@ -63,7 +58,7 @@ describe('Session 排队与 CST-Pilot 强打断 Steering', () => {
     );
 
     // 历史中保留干净的 steered 标记，并紧接新用户指令，无残缺 tool_calls
-    const persisted = manager.getMessages('s-steer-llm');
+    const persisted = runtime.getMessages('s-steer-llm');
     expect(persisted.some((m) => m.role === 'assistant' && m.steered === true)).toBe(true);
     expect(llm.requests[1]!.messages.at(-1)).toEqual({
       role: 'user',
@@ -105,7 +100,7 @@ describe('Session 排队与 CST-Pilot 强打断 Steering', () => {
       },
     };
 
-    const { manager, llm } = createSteerManager(
+    const { runtime, llm } = createSteerRuntime(
       [
         {
           content: null,
@@ -119,11 +114,11 @@ describe('Session 排队与 CST-Pilot 强打断 Steering', () => {
       [slowTool, secondTool],
     );
 
-    manager.createSession({ id: 's-steer-tool' });
-    const started = manager.submit('s-steer-tool', '依次跑两个耗时工具');
+    runtime.createSession({ id: 's-steer-tool' });
+    const started = runtime.submit('s-steer-tool', '依次跑两个耗时工具');
 
     await slowStartedGate;
-    manager.steer('s-steer-tool', '停下，改成直接回答 10');
+    runtime.steer('s-steer-tool', '停下，改成直接回答 10');
 
     const result = await started.runPromise!;
     expect(slowToolAborted).toBe(true);
@@ -145,7 +140,7 @@ describe('Session 排队与 CST-Pilot 强打断 Steering', () => {
       releaseFirst = resolve;
     });
 
-    const { manager, llm } = createSteerManager([
+    const { runtime, llm } = createSteerRuntime([
       async () => {
         await gate;
         return { content: '第一条任务完成。', toolCalls: [] };
@@ -153,13 +148,13 @@ describe('Session 排队与 CST-Pilot 强打断 Steering', () => {
       async () => ({ content: '接着处理完排队中的第二条任务。', toolCalls: [] }),
     ]);
 
-    manager.createSession({ id: 's-queue' });
-    const first = manager.submit('s-queue', '先做任务一', 'queue');
+    runtime.createSession({ id: 's-queue' });
+    const first = runtime.submit('s-queue', '先做任务一', 'queue');
     expect(first.disposition).toBe('started');
 
-    const queued = manager.enqueue('s-queue', '等任务一做完再做任务二');
+    const queued = runtime.enqueue('s-queue', '等任务一做完再做任务二');
     expect(queued.disposition).toBe('queued');
-    expect(manager.getSession('s-queue').queuedFollowUps).toBe(1);
+    expect(runtime.getSession('s-queue').queuedFollowUps).toBe(1);
 
     releaseFirst();
     const res = await first.runPromise!;
@@ -168,7 +163,7 @@ describe('Session 排队与 CST-Pilot 强打断 Steering', () => {
     expect(res.steps).toBe(2);
     expect(res.answer).toContain('第二条任务');
     expect(res.traces.some((t) => t.type === 'follow_up_dequeued')).toBe(true);
-    expect(manager.getSession('s-queue').queuedFollowUps).toBe(0);
+    expect(runtime.getSession('s-queue').queuedFollowUps).toBe(0);
 
     // 验证第二条排队消息看到了第一条的完整回答
     const secondReq = llm.requests[1]!;
@@ -185,7 +180,7 @@ describe('Session 排队与 CST-Pilot 强打断 Steering', () => {
       started = resolve;
     });
 
-    const { manager } = createSteerManager([
+    const { runtime } = createSteerRuntime([
       async (req) => {
         started();
         await new Promise<void>((_resolve, reject) => {
@@ -198,16 +193,16 @@ describe('Session 排队与 CST-Pilot 强打断 Steering', () => {
       { content: '取消后的新对话正常完成', toolCalls: [] },
     ]);
 
-    manager.createSession({ id: 's-abort' });
-    const run = manager.submit('s-abort', '一个会被取消的请求');
+    runtime.createSession({ id: 's-abort' });
+    const run = runtime.submit('s-abort', '一个会被取消的请求');
     await startedGate;
 
-    expect(manager.abortSession('s-abort')).toBe(true);
+    expect(runtime.abortSession('s-abort')).toBe(true);
     const abortedRes = await run.runPromise!;
     expect(abortedRes.status).toBe('aborted');
-    expect(manager.getMessages('s-abort')).toHaveLength(1);
+    expect(runtime.getMessages('s-abort')).toHaveLength(1);
 
-    const next = await manager.chat('s-abort', '重新开始');
+    const next = await runtime.chat('s-abort', '重新开始');
     expect(next.status).toBe('completed');
     expect(next.answer).toBe('取消后的新对话正常完成');
   });

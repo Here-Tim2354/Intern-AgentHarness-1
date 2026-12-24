@@ -19,6 +19,8 @@ export const CORE_LOOP_NAME = 'core';
 
 export interface CoreLoopParams {
   sessionId?: string;
+  userId?: string;
+  projectPath?: string;
   messages?: readonly Message[];
   userInput: string;
   llm: LLMClient;
@@ -159,6 +161,8 @@ function buildSkippedToolResult(call: ToolCall): ToolResult {
  */
 export async function runCoreLoop(params: CoreLoopParams): Promise<AgentRunResult> {
   const sessionId = params.sessionId ?? 'default';
+  const userId = params.userId ?? 'default';
+  const projectPath = params.projectPath;
   const maxSteps = params.maxSteps ?? 8;
   const logger = new TraceLogger(params.onTrace, CORE_LOOP_NAME);
   const hookRunner = new HookRunner(params.hooks, logger);
@@ -184,6 +188,8 @@ export async function runCoreLoop(params: CoreLoopParams): Promise<AgentRunResul
 
   await hookRunner.runAgentStart({
     sessionId,
+    userId,
+    projectPath,
     loopName: CORE_LOOP_NAME,
     step: 0,
     signal: params.signal,
@@ -222,6 +228,8 @@ export async function runCoreLoop(params: CoreLoopParams): Promise<AgentRunResul
         });
         const hookAppended = await hookRunner.runTurnStart({
           sessionId,
+          userId,
+          projectPath,
           loopName: CORE_LOOP_NAME,
           step,
           signal: params.signal,
@@ -240,6 +248,8 @@ export async function runCoreLoop(params: CoreLoopParams): Promise<AgentRunResul
         // 2. 时机: before_llm_request（纯代码 Hook 执行上下文裁剪、压缩、提示词/记忆注入）
         const requestMessages = await hookRunner.runBeforeLLMRequest({
           sessionId,
+          userId,
+          projectPath,
           loopName: CORE_LOOP_NAME,
           step,
           signal: params.signal,
@@ -286,6 +296,8 @@ export async function runCoreLoop(params: CoreLoopParams): Promise<AgentRunResul
           logger.record(sessionId, step, 'steered', { phase: 'llm_request' }, llmDurationMs);
           await hookRunner.runTurnEnd({
             sessionId,
+            userId,
+            projectPath,
             loopName: CORE_LOOP_NAME,
             step,
             signal: params.signal,
@@ -305,6 +317,8 @@ export async function runCoreLoop(params: CoreLoopParams): Promise<AgentRunResul
         // 3. 时机: after_llm_response
         const parsed = await hookRunner.runAfterLLMResponse({
           sessionId,
+          userId,
+          projectPath,
           loopName: CORE_LOOP_NAME,
           step,
           signal: params.signal,
@@ -339,6 +353,8 @@ export async function runCoreLoop(params: CoreLoopParams): Promise<AgentRunResul
 
           const turnEndRes = await hookRunner.runTurnEnd({
             sessionId,
+            userId,
+            projectPath,
             loopName: CORE_LOOP_NAME,
             step,
             signal: params.signal,
@@ -402,6 +418,8 @@ export async function runCoreLoop(params: CoreLoopParams): Promise<AgentRunResul
           // 4. 时机: before_tool_call（纯代码 Hook 可阻断或改写参数）
           const beforeTool = await hookRunner.runBeforeToolCall({
             sessionId,
+            userId,
+            projectPath,
             loopName: CORE_LOOP_NAME,
             step,
             signal: params.signal,
@@ -440,6 +458,8 @@ export async function runCoreLoop(params: CoreLoopParams): Promise<AgentRunResul
               (stepSignal) =>
                 params.registry.execute(effectiveCall, {
                   sessionId,
+                  userId,
+                  projectPath,
                   step,
                   signal: stepSignal,
                 }),
@@ -479,6 +499,8 @@ export async function runCoreLoop(params: CoreLoopParams): Promise<AgentRunResul
           // 5. 时机: after_tool_call（纯代码 Hook 可截断输出或改写结果）
           const finalResult = await hookRunner.runAfterToolCall({
             sessionId,
+            userId,
+            projectPath,
             loopName: CORE_LOOP_NAME,
             step,
             signal: params.signal,
@@ -523,6 +545,8 @@ export async function runCoreLoop(params: CoreLoopParams): Promise<AgentRunResul
         // 6. 时机: turn_end
         const turnEndRes = await hookRunner.runTurnEnd({
           sessionId,
+          userId,
+          projectPath,
           loopName: CORE_LOOP_NAME,
           step,
           signal: params.signal,
@@ -570,6 +594,8 @@ export async function runCoreLoop(params: CoreLoopParams): Promise<AgentRunResul
 
     await hookRunner.runAgentEnd({
       sessionId,
+      userId,
+      projectPath,
       loopName: CORE_LOOP_NAME,
       step: executedSteps,
       signal: params.signal,
@@ -594,6 +620,8 @@ export async function runCoreLoop(params: CoreLoopParams): Promise<AgentRunResul
 
     await hookRunner.runAgentEnd({
       sessionId,
+      userId,
+      projectPath,
       loopName: CORE_LOOP_NAME,
       step: executedSteps,
       signal: params.signal,

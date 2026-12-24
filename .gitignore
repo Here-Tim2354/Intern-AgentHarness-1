@@ -5,4 +5,9 @@ coverage/
 .env.*
 !.env.example
 *.log
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+data/
 .DS_Store

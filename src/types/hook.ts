@@ -29,6 +29,8 @@ export interface ContextInjection {
 
 export interface BaseHookContext {
   sessionId: string;
+  userId: string;
+  projectPath?: string;
   loopName: string;
   step: number;
   signal?: AbortSignal;

@@ -9,3 +9,7 @@ export {
   createAutoCompactionHook,
   type AutoCompactionHookOptions,
 } from './compaction-hook.js';
+export {
+  createMemoryIndexHook,
+  type MemoryIndexHookOptions,
+} from './memory-hook.js';

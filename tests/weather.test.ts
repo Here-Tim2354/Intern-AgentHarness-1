@@ -105,7 +105,7 @@ describe('OpenMeteoWeatherProvider', () => {
         rawArguments: '{"city":"不存在的城市XYZ"}',
         arguments: { city: '不存在的城市XYZ' },
       },
-      { sessionId: 's1', step: 1 },
+      { sessionId: 's1', userId: 'user-test', step: 1 },
     );
 
     expect(res.ok).toBe(false);

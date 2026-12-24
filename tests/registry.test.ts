@@ -31,7 +31,7 @@ describe('ToolRegistry', () => {
         rawArguments: '{"action":"invalid","extra":1}',
         arguments: { action: 'invalid', extra: 1 },
       },
-      { sessionId: 's1', step: 1 },
+      { sessionId: 's1', userId: 'user-test', step: 1 },
     );
 
     expect(res.ok).toBe(false);
@@ -51,7 +51,7 @@ describe('ToolRegistry', () => {
 
     const res = await registry.execute(
       { id: 'c1', name: 'boom', rawArguments: '{}', arguments: {} },
-      { sessionId: 's1', step: 1 },
+      { sessionId: 's1', userId: 'user-test', step: 1 },
     );
 
     expect(res.ok).toBe(false);
@@ -82,7 +82,7 @@ describe('Built-in tools', () => {
         rawArguments: '{"action":"add","title":"带伞"}',
         arguments: { action: 'add', title: '带伞' },
       },
-      { sessionId: 'win-1', step: 1 },
+      { sessionId: 'win-1', userId: 'user-a', step: 1 },
     );
 
     await registry.execute(
@@ -92,7 +92,7 @@ describe('Built-in tools', () => {
         rawArguments: '{"action":"add","title":"写周报"}',
         arguments: { action: 'add', title: '写周报' },
       },
-      { sessionId: 'win-2', step: 1 },
+      { sessionId: 'win-2', userId: 'user-a', step: 1 },
     );
 
     const unbound = await registry.execute(
@@ -102,7 +102,7 @@ describe('Built-in tools', () => {
         rawArguments: '{"action":"add","title":"越权写入"}',
         arguments: { action: 'add', title: '越权写入' },
       },
-      { sessionId: 'unbound-session', step: 1 },
+      { sessionId: 'unbound-session', userId: 'user-a', step: 1 },
     );
 
     expect(unbound.ok).toBe(false);

@@ -1,8 +1,7 @@
+export { normalizeProjectPath, validateSessionId, validateUserId } from './id.js';
 export { SessionInputQueue, type QueuePendingCounts } from './queue.js';
 export {
   SessionManager,
-  type CompactSessionOptions,
-  type CreateSessionOptions,
-  type SessionConsistencyReport,
+  type ActiveSessionRunContext,
   type SessionManagerOptions,
 } from './manager.js';
