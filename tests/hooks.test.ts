@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
-  HookRegistry,
   applyContextInjections,
   createPromptInjectionHook,
   createToolBlockHook,
   createToolOutputTruncationHook,
+  HookRegistry,
 } from '../src/hooks/index.js';
 import { runCoreLoop } from '../src/loops/index.js';
-import { TodoStore, createDefaultTools } from '../src/tools/index.js';
+import { createDefaultTools, TodoStore } from '../src/tools/index.js';
 import { ToolRegistry } from '../src/tools/registry.js';
 import { MockWeatherProvider } from '../src/tools/weather.js';
 import type { HookTiming, Message } from '../src/types/index.js';
@@ -51,7 +51,10 @@ describe('HookRegistry 与纯代码 Hook 时机系统', () => {
     const { tools } = createDefaultTools({ todoStore, weatherProvider: new MockWeatherProvider() });
     const registry = new ToolRegistry().registerMany(tools);
     const llm = new ScriptedLLMClient([
-      { content: null, toolCalls: [{ id: 't1', name: 'calculator', arguments: '{"expression":"2+2"}' }] },
+      {
+        content: null,
+        toolCalls: [{ id: 't1', name: 'calculator', arguments: '{"expression":"2+2"}' }],
+      },
       { content: '结果是 4', toolCalls: [] },
     ]);
 
@@ -89,10 +92,30 @@ describe('HookRegistry 与纯代码 Hook 时机系统', () => {
     ];
 
     const assembled = applyContextInjections(base, [
-      { id: 's', timing: 'before_llm_request', placement: 'system_static', content: '静态补充规则' },
-      { id: 'a', timing: 'before_llm_request', placement: 'after_system', content: '[摘要] 历史重点' },
-      { id: 'u', timing: 'before_llm_request', placement: 'before_current_user', content: '[Memory] 常驻广州' },
-      { id: 't', timing: 'before_llm_request', placement: 'tail_ephemeral', content: '[提醒] 检查待办' },
+      {
+        id: 's',
+        timing: 'before_llm_request',
+        placement: 'system_static',
+        content: '静态补充规则',
+      },
+      {
+        id: 'a',
+        timing: 'before_llm_request',
+        placement: 'after_system',
+        content: '[摘要] 历史重点',
+      },
+      {
+        id: 'u',
+        timing: 'before_llm_request',
+        placement: 'before_current_user',
+        content: '[Memory] 常驻广州',
+      },
+      {
+        id: 't',
+        timing: 'before_llm_request',
+        placement: 'tail_ephemeral',
+        content: '[提醒] 检查待办',
+      },
     ]);
 
     // 原数组保持不变
@@ -124,7 +147,9 @@ describe('HookRegistry 与纯代码 Hook 时机系统', () => {
     });
 
     const hooks = new HookRegistry()
-      .register(createToolBlockHook({ blockedTools: ['danger_op'], reason: '策略禁止调用 danger_op' }))
+      .register(
+        createToolBlockHook({ blockedTools: ['danger_op'], reason: '策略禁止调用 danger_op' }),
+      )
       .register(createToolOutputTruncationHook(50));
 
     const llm = new ScriptedLLMClient([
@@ -188,9 +213,9 @@ describe('HookRegistry 与纯代码 Hook 时机系统', () => {
 
     expect(res.status).toBe('completed');
     expect(res.answer).toBe('正常回复');
-    expect(res.traces.some((t) => t.type === 'hook_error' && t.payload.hookName === 'buggy-hook')).toBe(
-      true,
-    );
+    expect(
+      res.traces.some((t) => t.type === 'hook_error' && t.payload.hookName === 'buggy-hook'),
+    ).toBe(true);
     expect(llm.requests[0]!.messages.at(-1)?.content).toBe('健康 Hook 依然生效');
   });
 });

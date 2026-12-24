@@ -1,14 +1,12 @@
-import type {
-  AgentHook,
-  BeforeLLMRequestHookContext,
-  ContextPlacement,
-} from '../types/index.js';
+import type { AgentHook, BeforeLLMRequestHookContext, ContextPlacement } from '../types/index.js';
 
 export interface PromptInjectionHookOptions {
   name: string;
   placement: ContextPlacement;
   priority?: number;
-  resolve: (ctx: BeforeLLMRequestHookContext) => string | null | undefined | Promise<string | null | undefined>;
+  resolve: (
+    ctx: BeforeLLMRequestHookContext,
+  ) => string | null | undefined | Promise<string | null | undefined>;
 }
 
 /** 显式声明时机（before_llm_request）与放置位置的纯代码提示词/上下文注入 Hook */
@@ -19,7 +17,7 @@ export function createPromptInjectionHook(options: PromptInjectionHookOptions): 
     handlers: {
       before_llm_request: async (ctx) => {
         const content = await options.resolve(ctx);
-        if (!content || !content.trim()) {
+        if (!content?.trim()) {
           return undefined;
         }
         return {

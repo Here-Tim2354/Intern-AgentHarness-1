@@ -1,18 +1,9 @@
 import type { MemoryStore, SessionTranscriptStore, Tool } from '../types/index.js';
 import { createCalculatorTool } from './calculator.js';
 import { createMemoryTool } from './memory.js';
-import { TodoStore, createTodoTool } from './todo.js';
+import { createTodoTool, TodoStore } from './todo.js';
 import { createWeatherTool, type WeatherProvider } from './weather.js';
 
-export { ToolRegistry } from './registry.js';
-export { validateToolArguments } from './validator.js';
-export {
-  TodoStore,
-  createTodoSessionResource,
-  createTodoTool,
-  validateSessionId,
-  type TodoItem,
-} from './todo.js';
 export { createCalculatorTool, evaluateArithmetic } from './calculator.js';
 export {
   createMemoryDreamTool,
@@ -20,12 +11,21 @@ export {
   type MemoryDreamToolOptions,
   type MemoryToolOptions,
 } from './memory.js';
+export { ToolRegistry } from './registry.js';
 export {
-  MockWeatherProvider,
-  OpenMeteoWeatherProvider,
+  createTodoSessionResource,
+  createTodoTool,
+  type TodoItem,
+  TodoStore,
+  validateSessionId,
+} from './todo.js';
+export { validateToolArguments } from './validator.js';
+export {
   createWeatherTool,
   describeWmoCode,
+  MockWeatherProvider,
   type OpenMeteoProviderOptions,
+  OpenMeteoWeatherProvider,
   type WeatherData,
   type WeatherProvider,
 } from './weather.js';
@@ -37,9 +37,7 @@ export interface DefaultToolsOptions {
   sessionStore?: SessionTranscriptStore;
 }
 
-export function createDefaultTools(
-  options: TodoStore | DefaultToolsOptions = {},
-): {
+export function createDefaultTools(options: TodoStore | DefaultToolsOptions = {}): {
   tools: Tool[];
   todoStore: TodoStore;
 } {

@@ -11,9 +11,9 @@ import {
   InMemorySessionTranscriptStore,
 } from '../session/transcript-store.js';
 import {
-  TodoStore,
   createDefaultTools,
   createTodoSessionResource,
+  TodoStore,
   type WeatherProvider,
 } from '../tools/index.js';
 import type { TraceSink } from '../trace/logger.js';
@@ -26,10 +26,7 @@ import type {
   SessionTranscriptStore,
   Tool,
 } from '../types/index.js';
-import {
-  AgentRuntime,
-  type MemoryDreamSchedulerOptions,
-} from './agent-runtime.js';
+import { AgentRuntime, type MemoryDreamSchedulerOptions } from './agent-runtime.js';
 
 export interface DefaultAutoCompactionOptions {
   maxContextChars: number;
@@ -83,9 +80,7 @@ export interface DefaultRuntimeBundle {
  * - 默认记忆存储：基于 node:sqlite 的 SqliteMemoryStore
  * - 默认 Hook：工具输出截断 + 简要记忆注入（上限 4000 字，可选挂载自动上下文压缩）
  */
-export function createDefaultRuntime(
-  options: DefaultRuntimeOptions = {},
-): DefaultRuntimeBundle {
+export function createDefaultRuntime(options: DefaultRuntimeOptions = {}): DefaultRuntimeBundle {
   const llm = options.llm ?? new OpenAIAdapter();
   const todoStore = options.todoStore ?? new TodoStore();
   const memoryStore = options.memoryStore ?? new SqliteMemoryStore(options.memoryStoreOptions);

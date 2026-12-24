@@ -13,8 +13,8 @@ import type { TraceSink } from '../trace/logger.js';
 import type {
   AgentHook,
   AgentRunResult,
-  CompactSessionOptions,
   CompactionResult,
+  CompactSessionOptions,
   CreateSessionOptions,
   DeliveryMode,
   LLMClient,

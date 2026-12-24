@@ -15,10 +15,7 @@ export type HookTiming =
 
 /** 上下文或提示词片段的显式放置位置 */
 export type ContextPlacement =
-  | 'system_static'
-  | 'after_system'
-  | 'before_current_user'
-  | 'tail_ephemeral';
+  'system_static' | 'after_system' | 'before_current_user' | 'tail_ephemeral';
 
 export interface ContextInjection {
   id: string;
@@ -105,22 +102,16 @@ export interface AgentEndHookContext extends BaseHookContext {
   error?: string;
 }
 
+type HookReturn<T> = T | undefined | Promise<T | undefined> | Promise<void> | void;
+
 export interface HookHandlers {
   agent_start?: (ctx: AgentStartHookContext) => void | Promise<void>;
-  turn_start?: (ctx: TurnStartHookContext) => TurnStartHookResult | void | Promise<TurnStartHookResult | void>;
-  before_llm_request?: (
-    ctx: BeforeLLMRequestHookContext,
-  ) => BeforeLLMRequestHookResult | void | Promise<BeforeLLMRequestHookResult | void>;
-  after_llm_response?: (
-    ctx: AfterLLMResponseHookContext,
-  ) => AfterLLMResponseHookResult | void | Promise<AfterLLMResponseHookResult | void>;
-  before_tool_call?: (
-    ctx: BeforeToolCallHookContext,
-  ) => BeforeToolCallHookResult | void | Promise<BeforeToolCallHookResult | void>;
-  after_tool_call?: (
-    ctx: AfterToolCallHookContext,
-  ) => AfterToolCallHookResult | void | Promise<AfterToolCallHookResult | void>;
-  turn_end?: (ctx: TurnEndHookContext) => TurnEndHookResult | void | Promise<TurnEndHookResult | void>;
+  turn_start?: (ctx: TurnStartHookContext) => HookReturn<TurnStartHookResult>;
+  before_llm_request?: (ctx: BeforeLLMRequestHookContext) => HookReturn<BeforeLLMRequestHookResult>;
+  after_llm_response?: (ctx: AfterLLMResponseHookContext) => HookReturn<AfterLLMResponseHookResult>;
+  before_tool_call?: (ctx: BeforeToolCallHookContext) => HookReturn<BeforeToolCallHookResult>;
+  after_tool_call?: (ctx: AfterToolCallHookContext) => HookReturn<AfterToolCallHookResult>;
+  turn_end?: (ctx: TurnEndHookContext) => HookReturn<TurnEndHookResult>;
   agent_end?: (ctx: AgentEndHookContext) => void | Promise<void>;
 }
 

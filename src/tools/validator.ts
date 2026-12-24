@@ -4,7 +4,12 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function validateValue(value: unknown, schema: JSONSchemaProperty, path: string, errors: string[]): void {
+function validateValue(
+  value: unknown,
+  schema: JSONSchemaProperty,
+  path: string,
+  errors: string[],
+): void {
   switch (schema.type) {
     case 'string':
       if (typeof value !== 'string') {

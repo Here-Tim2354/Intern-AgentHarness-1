@@ -28,9 +28,9 @@ describe('SqliteMemoryStore 存储、作用域隔离与确定性遗忘规则', (
         importance: 4,
       });
       expect(saved.projectPath).toBe('E:/Learning/Programming/Intern-AgentHarness-1');
-      expect(store1.getDreamState('tim', 'E:/Learning/Programming/Intern-AgentHarness-1').dirty).toBe(
-        true,
-      );
+      expect(
+        store1.getDreamState('tim', 'E:/Learning/Programming/Intern-AgentHarness-1').dirty,
+      ).toBe(true);
       store1.close();
 
       // 重开新实例验证持久化
@@ -297,7 +297,10 @@ describe('memory 工具与 AgentRuntime 跨会话召回及权限拦截', () => {
       runtime.createSession({ id: 'win-1', userId: 'tim', projectPath: '/work/alpha' });
       runtime.createSession({ id: 'win-2', userId: 'tim', projectPath: '/work/beta' });
 
-      const r1 = await runtime.chat('win-1', '记住我常用 TypeScript 和 pnpm，Alpha 发布前要跑 typecheck');
+      const r1 = await runtime.chat(
+        'win-1',
+        '记住我常用 TypeScript 和 pnpm，Alpha 发布前要跑 typecheck',
+      );
       expect(r1.status).toBe('completed');
 
       const r2 = await runtime.chat('win-2', '我平时习惯用什么技术栈？');
@@ -353,9 +356,9 @@ describe('memory 工具与 AgentRuntime 跨会话召回及权限拦截', () => {
       expect(req1Messages[1]?.content).toContain('回答偏好');
       expect(req1Messages[1]!.content!.length).toBeLessThanOrEqual(4000);
       // 持久化历史未被注入文本污染
-      expect(
-        runtime.getMessages('idx-1').some((m) => m.content?.includes('[简要长期记忆]')),
-      ).toBe(false);
+      expect(runtime.getMessages('idx-1').some((m) => m.content?.includes('[简要长期记忆]'))).toBe(
+        false,
+      );
 
       // 写入大量记忆验证 4000 字硬上限
       for (let i = 0; i < 60; i += 1) {
@@ -471,7 +474,10 @@ describe('独立记忆整理循环 runMemoryDreamLoop（全 CRUD 权限、隔离
           ],
         },
         // 第 3 步：输出总结
-        { content: '已完成整理：合并 2 条测试记录，更新 Node 版本事实，删除 1 条无效乱码。', toolCalls: [] },
+        {
+          content: '已完成整理：合并 2 条测试记录，更新 Node 版本事实，删除 1 条无效乱码。',
+          toolCalls: [],
+        },
       ]);
 
       const observed: TraceEvent[] = [];

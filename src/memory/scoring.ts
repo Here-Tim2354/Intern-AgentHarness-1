@@ -49,10 +49,10 @@ export function computeRecencyDecay(
   const ageDays = Math.max(0, (now.getTime() - lastMs) / MS_PER_DAY);
   if (entry.kind === 'semantic') {
     // 语义记忆衰减平缓，半衰期 90 天，保底权重 0.55
-    return 0.55 + 0.45 * Math.pow(0.5, ageDays / 90);
+    return 0.55 + 0.45 * 0.5 ** (ageDays / 90);
   }
   // 情景记忆随时间显著衰减，半衰期 14 天，保底权重 0.2
-  return 0.2 + 0.8 * Math.pow(0.5, ageDays / 14);
+  return 0.2 + 0.8 * 0.5 ** (ageDays / 14);
 }
 
 /** 计算用于容量上限驱逐的综合保留分（重要度 × 访问活跃度 × 时间衰减） */
@@ -160,8 +160,7 @@ export function rankMemoryCandidates(
 
 export function toMemorySummary(entry: MemoryEntry, score?: number): MemorySummary {
   const cleanContent = entry.content.replace(/\s+/g, ' ').trim();
-  const preview =
-    cleanContent.length > 120 ? `${cleanContent.slice(0, 120)}...` : cleanContent;
+  const preview = cleanContent.length > 120 ? `${cleanContent.slice(0, 120)}...` : cleanContent;
   return {
     id: entry.id,
     kind: entry.kind,

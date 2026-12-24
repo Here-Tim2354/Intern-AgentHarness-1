@@ -45,7 +45,7 @@ export function splitMessagesByTurnBoundary(
   let cursor = 0;
   while (cursor < messages.length) {
     const sys = messages[cursor];
-    if (!sys || sys.role !== 'system') {
+    if (sys?.role !== 'system') {
       break;
     }
     if (!sys.content.startsWith(COMPACTION_SUMMARY_MARKER)) {
@@ -164,9 +164,7 @@ export function extractExistingSummary(messages: readonly Message[]): string | u
  * 读取既有摘要与滑出窗口的旧轮次，通过独立提示词和超时控制生成滚动摘要；
  * 模型调用不可用或失败时自动降级为确定性规则摘要，不拖垮主会话。
  */
-export async function runCompactionLoop(
-  params: CompactionLoopParams,
-): Promise<CompactionResult> {
+export async function runCompactionLoop(params: CompactionLoopParams): Promise<CompactionResult> {
   const sessionId = params.sessionId ?? 'default';
   const keepRecentTurns = params.keepRecentTurns ?? 2;
   const maxToolChars = params.maxToolOutputCharsInSummaryInput ?? 500;
@@ -221,7 +219,7 @@ export async function runCompactionLoop(
         signal: controller.signal,
       });
 
-      if (response.content && response.content.trim()) {
+      if (response.content?.trim()) {
         summary = response.content.trim();
       } else {
         usedFallback = true;

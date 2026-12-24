@@ -120,7 +120,11 @@ export interface MemoryDreamState {
 
 export interface MemoryStore {
   save(input: MemoryCreateInput): MemoryEntry;
-  get(userId: string, id: string, options?: { touchAccess?: boolean; now?: Date }): MemoryEntry | undefined;
+  get(
+    userId: string,
+    id: string,
+    options?: { touchAccess?: boolean; now?: Date },
+  ): MemoryEntry | undefined;
   list(options: MemoryListOptions): MemoryEntry[];
   search(options: MemorySearchOptions): MemorySearchHit[];
   update(userId: string, id: string, patch: MemoryUpdateInput): MemoryEntry;
@@ -139,7 +143,13 @@ export interface MemoryStore {
   promoteToSemantic(
     userId: string,
     id: string,
-    patch?: { title?: string; content?: string; tags?: string[]; importance?: number; toGlobal?: boolean },
+    patch?: {
+      title?: string;
+      content?: string;
+      tags?: string[];
+      importance?: number;
+      toGlobal?: boolean;
+    },
     now?: Date,
   ): MemoryEntry;
   sweepExpired(userId: string, projectPath?: string, now?: Date): string[];
@@ -147,7 +157,12 @@ export interface MemoryStore {
   sweepAndEnforce(userId: string, projectPath?: string, now?: Date): MemorySweepReport;
   getDreamState(userId: string, projectPath?: string): MemoryDreamState;
   listDirtyScopes(): Array<{ userId: string; projectPath?: string }>;
-  markDreamCompleted(userId: string, projectPath: string | undefined, summary: string, now?: Date): void;
+  markDreamCompleted(
+    userId: string,
+    projectPath: string | undefined,
+    summary: string,
+    now?: Date,
+  ): void;
   close(): void;
 }
 

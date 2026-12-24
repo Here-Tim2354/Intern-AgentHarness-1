@@ -53,9 +53,9 @@ describe('Session 排队与 CST-Pilot 强打断 Steering', () => {
     expect(firstRequestAborted).toBe(true);
     expect(result.status).toBe('completed');
     expect(result.answer).toContain('北京');
-    expect(result.traces.some((t) => t.type === 'steered' && t.payload.phase === 'llm_request')).toBe(
-      true,
-    );
+    expect(
+      result.traces.some((t) => t.type === 'steered' && t.payload.phase === 'llm_request'),
+    ).toBe(true);
 
     // 历史中保留干净的 steered 标记，并紧接新用户指令，无残缺 tool_calls
     const persisted = runtime.getMessages('s-steer-llm');
@@ -130,7 +130,9 @@ describe('Session 排队与 CST-Pilot 强打断 Steering', () => {
     const secondReqMsgs = llm.requests[1]!.messages;
     const toolMsgs = secondReqMsgs.filter((m) => m.role === 'tool');
     expect(toolMsgs.map((m) => m.toolCallId)).toEqual(['tc_1', 'tc_2']);
-    expect(toolMsgs[1]?.content).toContain('skipped because the user sent a new steering instruction');
+    expect(toolMsgs[1]?.content).toContain(
+      'skipped because the user sent a new steering instruction',
+    );
     expect(secondReqMsgs.at(-1)).toEqual({ role: 'user', content: '停下，改成直接回答 10' });
   });
 

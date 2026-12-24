@@ -1,8 +1,7 @@
-export { TraceHub } from './trace-hub.js';
 export {
   AgentRuntime,
-  DEFAULT_MEMORY_DREAM_INTERVAL_MS,
   type AgentRuntimeOptions,
+  DEFAULT_MEMORY_DREAM_INTERVAL_MS,
   type DreamMemoryOptions,
   type MemoryDreamSchedulerOptions,
 } from './agent-runtime.js';
@@ -12,3 +11,4 @@ export {
   type DefaultRuntimeBundle,
   type DefaultRuntimeOptions,
 } from './defaults.js';
+export { TraceHub } from './trace-hub.js';

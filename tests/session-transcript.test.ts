@@ -25,8 +25,18 @@ describe('会话记录 JSONL 落盘、重启恢复与 AI 历史会话检索', ()
         sessionsDir,
       });
 
-      rt1.createSession({ id: 'win-1', userId: 'tim', projectPath: '/repo/app', title: '报销与周报' });
-      rt1.createSession({ id: 'win-2', userId: 'tim', projectPath: '/repo/app', title: '归档会议' });
+      rt1.createSession({
+        id: 'win-1',
+        userId: 'tim',
+        projectPath: '/repo/app',
+        title: '报销与周报',
+      });
+      rt1.createSession({
+        id: 'win-2',
+        userId: 'tim',
+        projectPath: '/repo/app',
+        title: '归档会议',
+      });
 
       await rt1.chat('win-1', '公司报销需要什么材料？');
       await rt1.chat('win-1', '周报什么时候提交？');
@@ -136,9 +146,24 @@ describe('会话记录 JSONL 落盘、重启恢复与 AI 历史会话检索', ()
         memoryStoreOptions: { dbPath },
       });
 
-      rt1.createSession({ id: 'old-alpha', userId: 'tim', projectPath: '/work/alpha', title: '差旅报销咨询' });
-      rt1.createSession({ id: 'old-beta', userId: 'tim', projectPath: '/work/beta', title: 'Beta 运维记录' });
-      rt1.createSession({ id: 'bob-sess', userId: 'bob', projectPath: '/work/alpha', title: 'Bob 会话' });
+      rt1.createSession({
+        id: 'old-alpha',
+        userId: 'tim',
+        projectPath: '/work/alpha',
+        title: '差旅报销咨询',
+      });
+      rt1.createSession({
+        id: 'old-beta',
+        userId: 'tim',
+        projectPath: '/work/beta',
+        title: 'Beta 运维记录',
+      });
+      rt1.createSession({
+        id: 'bob-sess',
+        userId: 'bob',
+        projectPath: '/work/alpha',
+        title: 'Bob 会话',
+      });
 
       await rt1.chat('old-alpha', '差旅报销流程要交哪些单据？');
       await rt1.chat('old-beta', 'Beta 部署端口是多少？');
@@ -153,7 +178,8 @@ describe('会话记录 JSONL 落盘、重启恢复与 AI 历史会话检索', ()
             {
               id: 's1',
               name: 'memory',
-              arguments: '{"action":"search_sessions","query":"差旅报销 单据 发票","excludeCurrentSession":true}',
+              arguments:
+                '{"action":"search_sessions","query":"差旅报销 单据 发票","excludeCurrentSession":true}',
             },
           ],
         },
@@ -163,7 +189,8 @@ describe('会话记录 JSONL 落盘、重启恢复与 AI 历史会话检索', ()
             {
               id: 's2',
               name: 'memory',
-              arguments: '{"action":"read_session","targetSessionId":"old-alpha","offset":0,"limit":10}',
+              arguments:
+                '{"action":"read_session","targetSessionId":"old-alpha","offset":0,"limit":10}',
             },
             // 越权读其他项目会话 old-beta
             {
@@ -179,7 +206,10 @@ describe('会话记录 JSONL 落盘、重启恢复与 AI 历史会话检索', ()
             },
           ],
         },
-        { content: '翻查你之前的会话记录，差旅报销需要在飞书审批单附上增值税电子发票与行程单。', toolCalls: [] },
+        {
+          content: '翻查你之前的会话记录，差旅报销需要在飞书审批单附上增值税电子发票与行程单。',
+          toolCalls: [],
+        },
       ]);
 
       const { runtime: rt2 } = createDefaultRuntime({
@@ -190,7 +220,12 @@ describe('会话记录 JSONL 落盘、重启恢复与 AI 历史会话检索', ()
       });
 
       try {
-        rt2.createSession({ id: 'new-alpha', userId: 'tim', projectPath: '/work/alpha', title: '新窗口追问' });
+        rt2.createSession({
+          id: 'new-alpha',
+          userId: 'tim',
+          projectPath: '/work/alpha',
+          title: '新窗口追问',
+        });
         const res = await rt2.chat('new-alpha', '我半个月前问过你差旅报销要交什么单据来着？');
         expect(res.status).toBe('completed');
         expect(res.answer).toContain('电子发票');
@@ -232,16 +267,25 @@ describe('会话记录 JSONL 落盘、重启恢复与 AI 历史会话检索', ()
       });
 
       try {
-        runtime.createSession({ id: 'chat-1', userId: 'tim', projectPath: '/repo/core', title: '评审习惯' });
+        runtime.createSession({
+          id: 'chat-1',
+          userId: 'tim',
+          projectPath: '/repo/core',
+          title: '评审习惯',
+        });
         await runtime.chat('chat-1', '以后帮我做代码评审时，重点盯边界条件和类型安全，不用夸我。');
 
         // 此时记忆库还是空的，但会话文件已落盘
-        expect(memoryStore.list({ userId: 'tim', projectPath: '/repo/core', scope: 'project' })).toHaveLength(0);
+        expect(
+          memoryStore.list({ userId: 'tim', projectPath: '/repo/core', scope: 'project' }),
+        ).toHaveLength(0);
 
         const dreamLlm = new ScriptedLLMClient([
           {
             content: null,
-            toolCalls: [{ id: 'd1', name: 'memory_dream', arguments: '{"action":"list_sessions"}' }],
+            toolCalls: [
+              { id: 'd1', name: 'memory_dream', arguments: '{"action":"list_sessions"}' },
+            ],
           },
           {
             content: null,
@@ -249,7 +293,8 @@ describe('会话记录 JSONL 落盘、重启恢复与 AI 历史会话检索', ()
               {
                 id: 'd2',
                 name: 'memory_dream',
-                arguments: '{"action":"read_session","targetSessionId":"chat-1","offset":0,"limit":10}',
+                arguments:
+                  '{"action":"read_session","targetSessionId":"chat-1","offset":0,"limit":10}',
               },
             ],
           },
@@ -281,7 +326,11 @@ describe('会话记录 JSONL 落盘、重启恢复与 AI 历史会话检索', ()
 
         expect(dreamRes.status).toBe('completed');
         expect(dreamRes.mutations.saved).toBe(1);
-        const saved = memoryStore.list({ userId: 'tim', projectPath: '/repo/core', scope: 'project' });
+        const saved = memoryStore.list({
+          userId: 'tim',
+          projectPath: '/repo/core',
+          scope: 'project',
+        });
         expect(saved).toHaveLength(1);
         expect(saved[0]?.title).toBe('代码评审偏好');
       } finally {

@@ -1,13 +1,5 @@
-import {
-  estimateMessageChars,
-  runCompactionLoop,
-} from '../loops/compaction.js';
-import type {
-  AgentHook,
-  CompactionResult,
-  LLMClient,
-  TraceEvent,
-} from '../types/index.js';
+import { estimateMessageChars, runCompactionLoop } from '../loops/compaction.js';
+import type { AgentHook, CompactionResult, LLMClient, TraceEvent } from '../types/index.js';
 
 export interface AutoCompactionHookOptions {
   /** 触发压缩的上下文字符阈值 */

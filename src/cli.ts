@@ -1,9 +1,10 @@
+#!/usr/bin/env node
 import 'dotenv/config';
-import readline from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
+import readline from 'node:readline/promises';
 import {
-  DEFAULT_MEMORY_DREAM_INTERVAL_MS,
   createDefaultRuntime,
+  DEFAULT_MEMORY_DREAM_INTERVAL_MS,
   type MemoryStatus,
   type TraceEvent,
 } from './index.js';
@@ -89,7 +90,8 @@ async function main(): Promise<void> {
       ? `自动整理：每 ${Math.round(dreamIntervalMs / 60_000)} 分钟`
       : '自动整理：已关闭';
   const sessionStorageInfo = sessionsDir ? `会话目录：${sessionsDir}` : '会话存储：内存';
-  const resumeHint = restoredSessions.length > 0 ? `，已恢复 ${restoredSessions.length} 个历史会话` : '';
+  const resumeHint =
+    restoredSessions.length > 0 ? `，已恢复 ${restoredSessions.length} 个历史会话` : '';
   console.log(
     `Agent Runtime CLI 已启动，当前会话：${activeSessionId}（记忆库：${dbPath}，${sessionStorageInfo}，${dreamInfo}${resumeHint}）。输入 /help 查看指令。`,
   );
@@ -111,7 +113,9 @@ async function main(): Promise<void> {
       if (line === '/sessions') {
         for (const s of runtime.listSessions()) {
           const mark = s.metadata.id === activeSessionId ? '*' : ' ';
-          const todoInfo = s.resources.todo as { count?: number; pendingCount?: number } | undefined;
+          const todoInfo = s.resources.todo as
+            | { count?: number; pendingCount?: number }
+            | undefined;
           const totalTodos = todoInfo?.count ?? 0;
           const pendingTodos = todoInfo?.pendingCount ?? 0;
           console.log(
@@ -193,7 +197,9 @@ async function main(): Promise<void> {
             userId: snap.metadata.userId,
             projectPath: snap.metadata.projectPath,
           });
-          console.log(`记忆整理完成（${result.status}，${result.steps} 步，降级=${result.usedFallback}）：${result.summary}`);
+          console.log(
+            `记忆整理完成（${result.status}，${result.steps} 步，降级=${result.usedFallback}）：${result.summary}`,
+          );
           console.log(`  变更统计：${JSON.stringify(result.mutations)}`);
         } catch (err) {
           console.log(err instanceof Error ? err.message : String(err));

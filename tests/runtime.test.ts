@@ -31,7 +31,9 @@ describe('AgentRuntime 多会话隔离、资源联动与上下文注入', () => 
       // 窗口 2：写周报记待办 -> 回复
       {
         content: null,
-        toolCalls: [{ id: 'w2_1', name: 'todo', arguments: '{"action":"add","title":"周五前提交周报"}' }],
+        toolCalls: [
+          { id: 'w2_1', name: 'todo', arguments: '{"action":"add","title":"周五前提交周报"}' },
+        ],
       },
       { content: '已帮你记下「周五前提交周报」。', toolCalls: [] },
 
@@ -62,7 +64,9 @@ describe('AgentRuntime 多会话隔离、资源联动与上下文注入', () => 
     expect(r4.status).toBe('completed');
 
     expect(todoStore.list('win-1')).toMatchObject([{ id: 1, title: '出门带伞', done: true }]);
-    expect(todoStore.list('win-2')).toMatchObject([{ id: 1, title: '周五前提交周报', done: false }]);
+    expect(todoStore.list('win-2')).toMatchObject([
+      { id: 1, title: '周五前提交周报', done: false },
+    ]);
 
     const snap1 = runtime.getSession('win-1');
     expect(snap1.resources.todo).toEqual({ count: 1, pendingCount: 0 });
@@ -103,10 +107,18 @@ describe('AgentRuntime 多会话隔离、资源联动与上下文注入', () => 
       name: 'identity-audit',
       handlers: {
         before_llm_request: (ctx) => {
-          seenByHook.push({ timing: 'before_llm_request', sessionId: ctx.sessionId, userId: ctx.userId });
+          seenByHook.push({
+            timing: 'before_llm_request',
+            sessionId: ctx.sessionId,
+            userId: ctx.userId,
+          });
         },
         before_tool_call: (ctx) => {
-          seenByHook.push({ timing: 'before_tool_call', sessionId: ctx.sessionId, userId: ctx.userId });
+          seenByHook.push({
+            timing: 'before_tool_call',
+            sessionId: ctx.sessionId,
+            userId: ctx.userId,
+          });
         },
       },
     });

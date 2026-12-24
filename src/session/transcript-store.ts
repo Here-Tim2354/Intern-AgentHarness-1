@@ -39,9 +39,7 @@ function extractMessageText(message: Message): string {
       parts.push(message.content);
     }
     if (message.toolCalls?.length) {
-      parts.push(
-        message.toolCalls.map((tc) => `${tc.name}(${tc.rawArguments})`).join(' '),
-      );
+      parts.push(message.toolCalls.map((tc) => `${tc.name}(${tc.rawArguments})`).join(' '));
     }
     return parts.join('\n').trim();
   }
@@ -68,10 +66,7 @@ function matchesScope(
   return normEntry === undefined;
 }
 
-function buildSummary(
-  record: RestoredSessionRecord,
-  filePath?: string,
-): SessionTranscriptSummary {
+function buildSummary(record: RestoredSessionRecord, filePath?: string): SessionTranscriptSummary {
   const userMessages = record.messages.filter(
     (m) => m.role === 'user' && !m.content.startsWith('[Observation]'),
   );
@@ -122,7 +117,12 @@ function scoreRecords(
     filePath?: string;
     termFreq: Map<string, number>;
     length: number;
-    matchedMessages: Array<{ index: number; role: Message['role']; text: string; hitCount: number }>;
+    matchedMessages: Array<{
+      index: number;
+      role: Message['role'];
+      text: string;
+      hitCount: number;
+    }>;
   }
 
   const docs: DocInfo[] = scoped.map(({ record, filePath }) => {

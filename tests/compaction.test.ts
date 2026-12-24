@@ -19,7 +19,14 @@ describe('独立压缩循环 runCompactionLoop', () => {
         role: 'assistant',
         content: null,
         protocol: 'native',
-        toolCalls: [{ id: 'c1', name: 'weather', rawArguments: '{"city":"广州"}', arguments: { city: '广州' } }],
+        toolCalls: [
+          {
+            id: 'c1',
+            name: 'weather',
+            rawArguments: '{"city":"广州"}',
+            arguments: { city: '广州' },
+          },
+        ],
       },
       { role: 'tool', toolCallId: 'c1', toolName: 'weather', content: '{"condition":"小雨"}' },
       { role: 'assistant', content: '广州有小雨' },
@@ -41,7 +48,10 @@ describe('独立压缩循环 runCompactionLoop', () => {
 
   it('独立调度压缩 LLM 生成滚动摘要并标注 loopName = compaction', async () => {
     const compactionLlm = new ScriptedLLMClient([
-      { content: '1. 用户目标：查天气并记待办\n2. 事实：广州小雨\n3. 待办：出门带伞', toolCalls: [] },
+      {
+        content: '1. 用户目标：查天气并记待办\n2. 事实：广州小雨\n3. 待办：出门带伞',
+        toolCalls: [],
+      },
     ]);
 
     const history: Message[] = [
@@ -139,7 +149,9 @@ describe('独立压缩循环 runCompactionLoop', () => {
 
     // 第 3 轮发给主模型的上下文包含压缩摘要，而不是把所有旧轮原文堆进去
     const thirdReq = mainLlm.requests[2]!;
-    expect(thirdReq.messages.some((m) => m.content?.includes(COMPACTION_SUMMARY_MARKER))).toBe(true);
+    expect(thirdReq.messages.some((m) => m.content?.includes(COMPACTION_SUMMARY_MARKER))).toBe(
+      true,
+    );
     expect(thirdReq.messages.some((m) => m.content?.includes('18:00'))).toBe(true);
 
     // 手动 compactSession 也能同步压缩持久化历史

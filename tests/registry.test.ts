@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  TodoStore,
-  createDefaultTools,
-  evaluateArithmetic,
-} from '../src/tools/index.js';
+import { createDefaultTools, evaluateArithmetic, TodoStore } from '../src/tools/index.js';
 import { ToolRegistry } from '../src/tools/registry.js';
 
 describe('ToolRegistry', () => {
@@ -11,11 +7,7 @@ describe('ToolRegistry', () => {
     const { tools } = createDefaultTools();
     const registry = new ToolRegistry().registerMany(tools);
 
-    expect(registry.getDefinitions().map((t) => t.name)).toEqual([
-      'todo',
-      'calculator',
-      'weather',
-    ]);
+    expect(registry.getDefinitions().map((t) => t.name)).toEqual(['todo', 'calculator', 'weather']);
 
     expect(() => registry.register(tools[0]!)).toThrow('已注册');
   });

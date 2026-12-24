@@ -2,8 +2,8 @@ export {
   computeRecencyDecay,
   computeRetentionScore,
   rankMemoryCandidates,
-  toMemorySummary,
   tokenizeText,
+  toMemorySummary,
 } from './scoring.js';
 export {
   SqliteMemoryStore,

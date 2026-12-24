@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { ToolRegistry } from '../src/tools/registry.js';
 import {
-  OpenMeteoWeatherProvider,
   createWeatherTool,
   describeWmoCode,
+  OpenMeteoWeatherProvider,
 } from '../src/tools/weather.js';
 
 function mockJsonResponse(body: unknown, status = 200): Response {

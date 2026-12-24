@@ -135,7 +135,8 @@ export class TodoStore {
 export function createTodoTool(store: TodoStore): Tool {
   return {
     name: 'todo',
-    description: '管理当前会话内的待办列表，支持新增(add)、查看(list)、标记完成(complete)和删除(delete)。',
+    description:
+      '管理当前会话内的待办列表，支持新增(add)、查看(list)、标记完成(complete)和删除(delete)。',
     parameters: {
       type: 'object',
       properties: {
@@ -247,9 +248,7 @@ export function createTodoSessionResource(store: TodoStore): SessionResourceLife
         }
         const expected = session.status === 'closed' ? 'closed' : 'active';
         if (state !== expected) {
-          issues.push(
-            `会话 "${session.id}" 状态 (${session.status}) 与待办状态 (${state}) 不一致`,
-          );
+          issues.push(`会话 "${session.id}" 状态 (${session.status}) 与待办状态 (${state}) 不一致`);
         }
       }
 

@@ -53,6 +53,10 @@ function toOpenAIMessages(messages: Message[]): ChatCompletionMessageParam[] {
           tool_call_id: msg.toolCallId,
           content: msg.content,
         };
+      default: {
+        const exhaustiveCheck: never = msg;
+        throw new Error(`未知消息角色: ${JSON.stringify(exhaustiveCheck)}`);
+      }
     }
   });
 }

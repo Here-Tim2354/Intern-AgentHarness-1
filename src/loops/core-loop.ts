@@ -1,4 +1,4 @@
-import { HookRegistry, HookRunner } from '../hooks/runner.js';
+import { type HookRegistry, HookRunner } from '../hooks/runner.js';
 import { parseModelOutput } from '../llm/parser.js';
 import type { ToolRegistry } from '../tools/registry.js';
 import { TraceLogger, type TraceSink } from '../trace/logger.js';
@@ -46,7 +46,9 @@ function formatFallbackObservations(results: ToolResult[]): string {
 
 function isAbortError(err: unknown): boolean {
   if (!(err instanceof Error)) return false;
-  return err.name === 'AbortError' || err.message.includes('aborted') || err.message.includes('取消');
+  return (
+    err.name === 'AbortError' || err.message.includes('aborted') || err.message.includes('取消')
+  );
 }
 
 /**
@@ -478,7 +480,8 @@ export async function runCoreLoop(params: CoreLoopParams): Promise<AgentRunResul
 
             if (toolRace.kind === 'steered') {
               steeredDuringTools = true;
-              const error = 'Tool call was interrupted because the user sent a new steering instruction.';
+              const error =
+                'Tool call was interrupted because the user sent a new steering instruction.';
               rawResult = {
                 toolCallId: effectiveCall.id,
                 toolName: effectiveCall.name,

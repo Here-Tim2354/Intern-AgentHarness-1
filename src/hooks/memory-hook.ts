@@ -54,7 +54,8 @@ export function createMemoryIndexHook(
           return undefined;
         }
 
-        const header = '[简要长期记忆]（如需完整正文或更多历史记录，请调用 memory 工具 read 或 search）';
+        const header =
+          '[简要长期记忆]（如需完整正文或更多历史记录，请调用 memory 工具 read 或 search）';
         const footerReserve = '\n（部分记忆因长度上限省略，请按需调用 memory 工具检索）';
         const lines: string[] = [header];
         let totalChars = header.length;

@@ -56,13 +56,15 @@ export function describeWmoCode(code: number): { condition: string; advice: stri
   if (code === 1) return { condition: '晴间少云', advice: '天气较好，正常着装即可' };
   if (code === 2) return { condition: '多云', advice: '体感较为舒适' };
   if (code === 3) return { condition: '阴', advice: '云层较厚，可备一件薄外套' };
-  if (code === 45 || code === 48) return { condition: '雾', advice: '能见度较低，出行注意交通安全' };
+  if (code === 45 || code === 48)
+    return { condition: '雾', advice: '能见度较低，出行注意交通安全' };
   if (code >= 51 && code <= 57) return { condition: '毛毛雨', advice: '出门建议携带雨具' };
   if (code >= 61 && code <= 67) return { condition: '雨', advice: '降水较明显，出门请带伞' };
   if (code >= 71 && code <= 77) return { condition: '雪', advice: '路面易滑，注意防寒防滑' };
   if (code >= 80 && code <= 82) return { condition: '阵雨', advice: '可能有短时降雨，建议带伞' };
   if (code === 85 || code === 86) return { condition: '阵雪', advice: '注意保暖与防滑' };
-  if (code >= 95 && code <= 99) return { condition: '雷阵雨', advice: '避免户外滞留，注意防雷防雨' };
+  if (code >= 95 && code <= 99)
+    return { condition: '雷阵雨', advice: '避免户外滞留，注意防雷防雨' };
   return { condition: `未知天气(WMO:${code})`, advice: '请关注当地实时气象提示' };
 }
 

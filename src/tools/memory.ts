@@ -65,10 +65,7 @@ export interface MemoryToolOptions {
   sessionStore?: SessionTranscriptStore;
 }
 
-export function createMemoryTool(
-  store: MemoryStore,
-  options?: MemoryToolOptions,
-): Tool {
+export function createMemoryTool(store: MemoryStore, options?: MemoryToolOptions): Tool {
   const getNow = options?.now ?? (() => new Date());
   const sessionStore = options?.sessionStore;
 
@@ -109,12 +106,14 @@ export function createMemoryTool(
         },
         scope: {
           type: 'string',
-          description: '作用域筛选或写入范围：all（当前项目+全局）、project（仅当前项目）、global（仅全局）',
+          description:
+            '作用域筛选或写入范围：all（当前项目+全局）、project（仅当前项目）、global（仅全局）',
           enum: ['all', 'project', 'global'],
         },
         kind: {
           type: 'string',
-          description: '记忆类型：semantic（长期事实/偏好，默认不过期）或 episodic（具体事件，默认30天过期）',
+          description:
+            '记忆类型：semantic（长期事实/偏好，默认不过期）或 episodic（具体事件，默认30天过期）',
           enum: ['semantic', 'episodic'],
         },
         status: {
@@ -246,8 +245,7 @@ export function createMemoryTool(
           }
           const kind = (args.kind as MemoryKind | undefined) ?? 'semantic';
           const requestedScope = args.scope as MemoryScope | undefined;
-          const targetProjectPath =
-            requestedScope === 'global' ? undefined : sessionProjectPath;
+          const targetProjectPath = requestedScope === 'global' ? undefined : sessionProjectPath;
 
           const entry = store.save({
             userId,
@@ -310,8 +308,7 @@ export function createMemoryTool(
             title: args.title,
             content: args.content,
             tags: parseTagsArg(args.tags) ?? existing.tags,
-            importance:
-              typeof args.importance === 'number' ? args.importance : existing.importance,
+            importance: typeof args.importance === 'number' ? args.importance : existing.importance,
             pinned: typeof args.pinned === 'boolean' ? args.pinned : existing.pinned,
             ttlMs: parseTtlMsArg(args.ttlDays),
             now,
@@ -716,8 +713,7 @@ export function createMemoryDreamTool(
             title: args.title,
             content: args.content,
             tags: parseTagsArg(args.tags) ?? existing.tags,
-            importance:
-              typeof args.importance === 'number' ? args.importance : existing.importance,
+            importance: typeof args.importance === 'number' ? args.importance : existing.importance,
             pinned: typeof args.pinned === 'boolean' ? args.pinned : existing.pinned,
             ttlMs: parseTtlMsArg(args.ttlDays),
             now,
@@ -781,7 +777,12 @@ export function createMemoryDreamTool(
             scope: exactScope,
             limit,
           });
-          return { action, projectPath: targetProjectPath ?? '(global)', count: items.length, items };
+          return {
+            action,
+            projectPath: targetProjectPath ?? '(global)',
+            count: items.length,
+            items,
+          };
         }
 
         case 'search_sessions': {

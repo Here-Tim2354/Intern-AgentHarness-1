@@ -1,25 +1,49 @@
 {
   "name": "intern-agent-harness",
   "version": "0.1.0",
-  "description": "Minimal Agent Harness built from scratch in TypeScript (ReAct loop, tool registry, session isolation, context management).",
+  "description": "Minimal Agent Harness built from scratch in TypeScript: AgentRuntime, stateless AgentLoops, Hook system, steering queue, SQLite memory with dream consolidation, and JSONL session persistence.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Here-Tim2354/Intern-AgentHarness-1.git"
+  },
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "intern-agent-harness": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "LICENSE"
+  ],
   "engines": {
     "node": ">=22.5.0"
   },
   "scripts": {
     "dev": "tsx src/cli.ts",
+    "start": "node dist/cli.js",
     "build": "tsc -p tsconfig.build.json",
+    "clean": "node -e \"import('node:fs').then(fs => fs.rmSync('dist', { recursive: true, force: true }))\"",
     "typecheck": "tsc --noEmit",
+    "lint": "biome check",
+    "format": "biome check --write",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "check": "pnpm lint && pnpm typecheck && pnpm build && pnpm test"
   },
   "dependencies": {
     "dotenv": "^16.4.7",
     "openai": "^4.77.0"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
     "@types/node": "^22.10.2",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",

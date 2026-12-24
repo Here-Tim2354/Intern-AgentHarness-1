@@ -38,5 +38,8 @@ export interface Tool {
   name: string;
   description: string;
   parameters: JSONSchemaObject;
-  execute(args: Record<string, unknown>, context: ToolExecutionContext): Promise<ToolExecutionOutput>;
+  execute(
+    args: Record<string, unknown>,
+    context: ToolExecutionContext,
+  ): Promise<ToolExecutionOutput>;
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { HookRegistry, createPromptInjectionHook } from '../src/hooks/index.js';
+import { createPromptInjectionHook, HookRegistry } from '../src/hooks/index.js';
 import { createInitialMessages, runCoreLoop } from '../src/loops/index.js';
-import { TodoStore, createDefaultTools } from '../src/tools/index.js';
+import { createDefaultTools, TodoStore } from '../src/tools/index.js';
 import { ToolRegistry } from '../src/tools/registry.js';
 import { MockWeatherProvider } from '../src/tools/weather.js';
 import { ScriptedLLMClient, type ScriptedTurn } from './fake-llm.js';
@@ -251,9 +251,9 @@ describe('runCoreLoop 无状态核心执行循环', () => {
     expect(r2.answer).toContain('折叠伞');
 
     const thirdReq = llm.requests[2]!;
-    expect(thirdReq.messages.some((m) => m.role === 'tool' && m.content.includes('多云转小雨'))).toBe(
-      true,
-    );
+    expect(
+      thirdReq.messages.some((m) => m.role === 'tool' && m.content.includes('多云转小雨')),
+    ).toBe(true);
     expect(thirdReq.messages.at(-1)).toEqual({ role: 'user', content: '那出门要带伞吗？' });
   });
 

@@ -35,13 +35,16 @@ export function parseToolArguments(raw: string): ParsedArgsResult {
 
 function extractTagThoughts(content: string): { thoughts: string[]; cleaned: string } {
   const thoughts: string[] = [];
-  const cleaned = content.replace(/<(think|thought)>([\s\S]*?)<\/\1>/gi, (_match, _tag, inner: string) => {
-    const text = inner.trim();
-    if (text) {
-      thoughts.push(text);
-    }
-    return '';
-  });
+  const cleaned = content.replace(
+    /<(think|thought)>([\s\S]*?)<\/\1>/gi,
+    (_match, _tag, inner: string) => {
+      const text = inner.trim();
+      if (text) {
+        thoughts.push(text);
+      }
+      return '';
+    },
+  );
   return { thoughts, cleaned: cleaned.trim() };
 }
 
@@ -49,60 +52,63 @@ function extractXmlToolCalls(content: string): { toolCalls: ToolCall[]; remainin
   const toolCalls: ToolCall[] = [];
   let index = 0;
 
-  const remaining = content.replace(/<tool_call>([\s\S]*?)<\/tool_call>/gi, (_match, inner: string) => {
-    index += 1;
-    const rawBlock = inner.trim();
-    const id = `text_call_${index}`;
+  const remaining = content.replace(
+    /<tool_call>([\s\S]*?)<\/tool_call>/gi,
+    (_match, inner: string) => {
+      index += 1;
+      const rawBlock = inner.trim();
+      const id = `text_call_${index}`;
 
-    try {
-      const parsed: unknown = JSON.parse(rawBlock);
-      if (!isPlainObject(parsed)) {
+      try {
+        const parsed: unknown = JSON.parse(rawBlock);
+        if (!isPlainObject(parsed)) {
+          toolCalls.push({
+            id,
+            name: '',
+            rawArguments: rawBlock,
+            arguments: {},
+            parseError: '<tool_call> 内容必须是 JSON 对象',
+          });
+          return '';
+        }
+
+        const name = typeof parsed.name === 'string' ? parsed.name.trim() : '';
+        const rawArgsValue = parsed.arguments ?? parsed.input ?? {};
+        let rawArguments = '{}';
+        let argsResult: ParsedArgsResult;
+
+        if (typeof rawArgsValue === 'string') {
+          rawArguments = rawArgsValue;
+          argsResult = parseToolArguments(rawArgsValue);
+        } else if (isPlainObject(rawArgsValue)) {
+          rawArguments = JSON.stringify(rawArgsValue);
+          argsResult = { arguments: rawArgsValue };
+        } else {
+          rawArguments = JSON.stringify(rawArgsValue);
+          argsResult = { arguments: {}, parseError: 'arguments 必须是 JSON 对象' };
+        }
+
+        toolCalls.push({
+          id,
+          name,
+          rawArguments,
+          arguments: argsResult.arguments,
+          parseError: name ? argsResult.parseError : '缺少工具名称 name',
+        });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
         toolCalls.push({
           id,
           name: '',
           rawArguments: rawBlock,
           arguments: {},
-          parseError: '<tool_call> 内容必须是 JSON 对象',
+          parseError: `<tool_call> JSON 解析失败: ${message}`,
         });
-        return '';
       }
 
-      const name = typeof parsed.name === 'string' ? parsed.name.trim() : '';
-      const rawArgsValue = parsed.arguments ?? parsed.input ?? {};
-      let rawArguments = '{}';
-      let argsResult: ParsedArgsResult;
-
-      if (typeof rawArgsValue === 'string') {
-        rawArguments = rawArgsValue;
-        argsResult = parseToolArguments(rawArgsValue);
-      } else if (isPlainObject(rawArgsValue)) {
-        rawArguments = JSON.stringify(rawArgsValue);
-        argsResult = { arguments: rawArgsValue };
-      } else {
-        rawArguments = JSON.stringify(rawArgsValue);
-        argsResult = { arguments: {}, parseError: 'arguments 必须是 JSON 对象' };
-      }
-
-      toolCalls.push({
-        id,
-        name,
-        rawArguments,
-        arguments: argsResult.arguments,
-        parseError: name ? argsResult.parseError : '缺少工具名称 name',
-      });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      toolCalls.push({
-        id,
-        name: '',
-        rawArguments: rawBlock,
-        arguments: {},
-        parseError: `<tool_call> JSON 解析失败: ${message}`,
-      });
-    }
-
-    return '';
-  });
+      return '';
+    },
+  );
 
   return { toolCalls, remaining: remaining.trim() };
 }
@@ -165,7 +171,7 @@ function extractReActFinalAnswer(content: string): { thought?: string; answer: s
 export function parseModelOutput(raw: RawLLMResponse): ParsedModelOutput {
   const thoughtParts: string[] = [];
 
-  if (raw.reasoning && raw.reasoning.trim()) {
+  if (raw.reasoning?.trim()) {
     thoughtParts.push(raw.reasoning.trim());
   }
 

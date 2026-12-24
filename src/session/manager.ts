@@ -1,6 +1,6 @@
 import {
-  COMPACTION_SUMMARY_MARKER,
   type AgentRunResult,
+  COMPACTION_SUMMARY_MARKER,
   type CreateSessionOptions,
   type Message,
   type SessionMetadata,

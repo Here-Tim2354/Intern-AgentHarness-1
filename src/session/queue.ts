@@ -1,8 +1,4 @@
-import type {
-  LoopQueueBridge,
-  SteeringPreemptHandle,
-  UserMessage,
-} from '../types/index.js';
+import type { LoopQueueBridge, SteeringPreemptHandle, UserMessage } from '../types/index.js';
 
 export interface QueuePendingCounts {
   steers: number;

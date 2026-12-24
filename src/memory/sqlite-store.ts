@@ -244,7 +244,11 @@ export class SqliteMemoryStore implements MemoryStore {
     }
   }
 
-  private computeInitialExpiresAt(kind: MemoryKind, ttlMs: number | null | undefined, now: Date): string | null {
+  private computeInitialExpiresAt(
+    kind: MemoryKind,
+    ttlMs: number | null | undefined,
+    now: Date,
+  ): string | null {
     if (ttlMs === null) {
       return null;
     }
@@ -524,7 +528,9 @@ export class SqliteMemoryStore implements MemoryStore {
 
     const nextKind = (patch.kind ?? existing.kind) as MemoryKind;
     const nextTags =
-      patch.tags !== undefined ? normalizeTags(patch.tags) : parseJsonStringArray(existing.tags_json);
+      patch.tags !== undefined
+        ? normalizeTags(patch.tags)
+        : parseJsonStringArray(existing.tags_json);
     const nextImportance =
       patch.importance !== undefined ? clampImportance(patch.importance) : existing.importance;
     const nextPinned = patch.pinned !== undefined ? patch.pinned : existing.pinned === 1;
@@ -584,7 +590,9 @@ export class SqliteMemoryStore implements MemoryStore {
 
   delete(userId: string, id: string): MemoryEntry {
     const existing = this.requireOwnedRow(userId, id);
-    this.db.prepare('DELETE FROM memories WHERE id = ? AND user_id = ?').run(existing.id, existing.user_id);
+    this.db
+      .prepare('DELETE FROM memories WHERE id = ? AND user_id = ?')
+      .run(existing.id, existing.user_id);
     this.markScopeDirty(existing.user_id, existing.project_path);
     return mapRowToEntry(existing);
   }

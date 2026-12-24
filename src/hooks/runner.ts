@@ -1,3 +1,4 @@
+import type { TraceLogger } from '../trace/logger.js';
 import type {
   AfterLLMResponseHookContext,
   AfterToolCallHookContext,
@@ -15,7 +16,6 @@ import type {
   TurnEndHookResult,
   TurnStartHookContext,
 } from '../types/index.js';
-import type { TraceLogger } from '../trace/logger.js';
 
 export function applyContextInjections(
   baseMessages: readonly Message[],
@@ -159,11 +159,18 @@ export class HookRunner {
     err: unknown,
   ): void {
     const message = err instanceof Error ? err.message : String(err);
-    this.logger?.record(sessionId, step, 'hook_error', {
-      hookName,
-      timing,
-      message,
-    }, undefined, loopName);
+    this.logger?.record(
+      sessionId,
+      step,
+      'hook_error',
+      {
+        hookName,
+        timing,
+        message,
+      },
+      undefined,
+      loopName,
+    );
     if (this.failFast) {
       throw err;
     }
@@ -268,7 +275,8 @@ export class HookRunner {
         if (res?.block) {
           return {
             block: true,
-            blockReason: res.blockReason ?? `工具 "${currentCall.name}" 被 Hook "${hook.name}" 拦截`,
+            blockReason:
+              res.blockReason ?? `工具 "${currentCall.name}" 被 Hook "${hook.name}" 拦截`,
           };
         }
         if (res?.arguments) {

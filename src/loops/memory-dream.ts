@@ -38,7 +38,9 @@ function formatFallbackObservations(results: ToolResult[]): string {
 
 function isAbortError(err: unknown): boolean {
   if (!(err instanceof Error)) return false;
-  return err.name === 'AbortError' || err.message.includes('aborted') || err.message.includes('取消');
+  return (
+    err.name === 'AbortError' || err.message.includes('aborted') || err.message.includes('取消')
+  );
 }
 
 /**
@@ -110,10 +112,7 @@ export function runRuleBasedMemoryDeduplication(
   return { mergedGroups, mergedSources };
 }
 
-function buildFallbackSummary(
-  mutations: MemoryDreamMutationCounts,
-  reason?: string,
-): string {
+function buildFallbackSummary(mutations: MemoryDreamMutationCounts, reason?: string): string {
   const parts: string[] = [];
   if (mutations.expiredSwept > 0) parts.push(`过期归档 ${mutations.expiredSwept} 条`);
   if (mutations.evicted > 0) parts.push(`容量淘汰 ${mutations.evicted} 条`);
