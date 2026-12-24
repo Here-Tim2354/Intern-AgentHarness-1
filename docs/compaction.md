@@ -41,5 +41,5 @@ flowchart TD
 
 | 入口 | 调用位置 | 适用场景 |
 | --- | --- | --- |
-| 自动触发（`createAutoCompactionHook`） | 挂载在核心循环的 `before_llm_request` 时机（见 [hooks.md](hooks.md)） | 每次请求模型前检测字符数，超过 `maxContextChars` 自动压缩并缓存摘要 |
-| 手动触发（`SessionManager.compactSession`） | 空闲会话显式调用或 CLI 执行 `/compact`（见 [session.md](session.md)） | 主动折叠当前会话历史并写回持久化 `messages` |
+| 自动触发（`createAutoCompactionHook`） | 挂载在核心循环的 `before_llm_request` 时机，通过 `createDefaultRuntime({ autoCompaction })` 一键接入 `TraceHub`（见 [hooks.md](hooks.md)、[runtime.md](runtime.md)） | 每次请求模型前检测字符数，超过 `maxContextChars` 自动压缩并缓存摘要 |
+| 手动触发（`AgentRuntime.compactSession`） | 空闲会话显式调用或 CLI 执行 `/compact`（见 [runtime.md](runtime.md)、[session.md](session.md)） | 主动折叠当前会话历史并写回持久化 `messages` |

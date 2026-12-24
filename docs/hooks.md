@@ -2,7 +2,7 @@
 
 本文档说明独立纯代码 Hook 系统的职责边界与 8 个生命周期时机，并列出 4 种上下文放置位置和内置 Hook 实现。
 
-源码位置：`src/types/hook.ts`、`src/hooks/runner.ts`、`src/hooks/builtin.ts`、`src/hooks/compaction-hook.ts`
+源码位置：`src/types/hook.ts`、`src/hooks/runner.ts`、`src/hooks/builtin.ts`、`src/hooks/compaction-hook.ts`、`src/hooks/memory-hook.ts`
 
 ## 一、Hook 系统与 AgentLoop 的边界
 
@@ -65,7 +65,8 @@ export interface AgentHook {
 ```
 
 1. **优先级排序**：`HookRegistry.register` 拦住重名 Hook，并按 `priority` 升序排列执行。
-2. **错误隔离**：默认模式下某个 Hook 抛错会写入 `hook_error` Trace 事件并跳过该 Hook，后续 Hook 与主循环继续执行。
+2. **统一身份上下文**：所有时机上下文继承 `BaseHookContext`，均包含由 `AgentRuntime` 和主循环注入的 `sessionId`、`userId`、`projectPath`、`loopName`、`step` 与 `signal`。
+3. **错误隔离**：默认模式下某个 Hook 抛错会写入 `hook_error` Trace 事件并跳过该 Hook，后续 Hook 与主循环继续执行。
 
 ## 五、内置纯代码 Hook
 
@@ -75,3 +76,4 @@ export interface AgentHook {
 | `createToolOutputTruncationHook` | `after_tool_call` | 按字符上限截断超长工具输出并附加省略字数提示 |
 | `createToolBlockHook` | `before_tool_call` | 按工具名拦截受限调用并返回清晰拒绝原因 |
 | `createAutoCompactionHook` | `before_llm_request` | 检测上下文字符超阈值，调度独立 `runCompactionLoop` 并缓存摘要（详见 [compaction.md](compaction.md)） |
+| `createMemoryIndexHook` | `before_llm_request` | 可选（默认关闭）：向 `before_current_user` 注入极短活跃记忆标题索引，不污染历史（详见 [memory.md](memory.md)） |

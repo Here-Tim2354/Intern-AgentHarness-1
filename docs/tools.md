@@ -16,7 +16,7 @@ flowchart TD
     end
 
     subgraph Runtime["运行期 · ToolRegistry.execute"]
-        IN["收到解析后的 ToolCall 与 ctx(sessionId, step)"]
+        IN["收到解析后的 ToolCall 与 ctx(sessionId, userId, projectPath, step, signal)"]
         G1{"1. 存在 call.parseError ?"}
         G2{"2. 注册表存在该工具 ?"}
         G3{"3. validateToolArguments 通过 ?"}
@@ -44,7 +44,7 @@ flowchart TD
 
 1. **单一 Schema 真源**：同一份 `parameters` JSON Schema 同时用于向模型声明工具和在本地执行前校验参数。
 2. **失败转为 Observation**：参数解析或校验失败，以及未知工具和执行抛错，都会包装为 `ok = false` 的 `ToolResult` 回传给模型自纠，不中断主循环。
-3. **上下文显式透传**：每次执行固定注入 `{ sessionId, step }`，保证有状态工具按会话隔离。
+3. **上下文显式透传**：每次执行由 `AgentRuntime` 与主循环固定注入 `{ sessionId, userId, projectPath, step, signal }`，保证会话级、用户级与项目级工具都能按受控身份隔离。
 
 ## 二、核心接口契约
 
@@ -53,7 +53,10 @@ flowchart TD
 ```ts
 export interface ToolExecutionContext {
   sessionId: string;
+  userId: string;
+  projectPath?: string;
   step: number;
+  signal?: AbortSignal;
 }
 
 export interface Tool {
@@ -134,9 +137,9 @@ export class ToolRegistry {
 
 ## 四、有状态工具设计：`todo` 的会话 1-to-1 绑定与生命周期
 
-源码位置：`src/tools/todo.ts`、`src/session/manager.ts`
+源码位置：`src/tools/todo.ts`、`src/runtime/agent-runtime.ts`
 
-默认一个会话严格对应一个 `TodoStore` 分桶（`TodoBucket`），随会话生命周期创建、冻结和销毁。
+默认一个会话严格对应一个 `TodoStore` 分桶（`TodoBucket`）。`TodoStore` 通过 `createTodoSessionResource(store)` 适配为标准的 `SessionResourceLifecycle`，交给 `AgentRuntime` 在会话创建、冻结、销毁和核查时统一驱动（详见 [runtime.md](runtime.md)）。
 
 ```mermaid
 stateDiagram-v2
@@ -151,15 +154,15 @@ stateDiagram-v2
 | `TodoBucket` 状态 | 读取 (`list`) | 写入 (`add` / `complete` / `remove`) | 触发方式 |
 | --- | --- | --- | --- |
 | 未绑定 | 拒绝报错 | 拒绝报错 | 禁止隐式懒建桶 |
-| `active` | 允许 | 允许 | `SessionManager.createSession()` 同步创建 |
-| `closed` | 允许（只读归档） | 拒绝报错 | `SessionManager.closeSession()` 同步冻结 |
-| 已销毁 | 拒绝报错 | 拒绝报错 | `SessionManager.deleteSession()` 同步回收 |
+| `active` | 允许 | 允许 | `AgentRuntime.createSession()` 触发 `onSessionCreate` |
+| `closed` | 允许（只读归档） | 拒绝报错 | `AgentRuntime.closeSession()` 触发 `onSessionClose` |
+| 已销毁 | 拒绝报错 | 拒绝报错 | `AgentRuntime.deleteSession()` 触发 `onSessionDelete` |
 
 ### 校验与防越权规则
 
 1. **禁止隐式建桶与重复建桶**：未调用 `createForSession(sessionId)` 的会话访问待办直接抛错。重复对同一 `sessionId` 建桶同样拦截。
 2. **禁止模型参数跨会话越权**：`todo` 工具 Schema 不暴露 `sessionId` 且开启 `additionalProperties: false`，执行时仅信任受控的 `ToolExecutionContext.sessionId`。
-3. **运行前检查与一致性校验**：`SessionManager.chat()` 每次运行前核验对应分桶处于 `active`。`SessionManager.verifyConsistency()` 校验会话集合与 `TodoStore` 分桶集合是否严格 1-to-1 且状态一致（无缺桶、无孤儿数据）。
+3. **运行前检查与一致性校验**：`AgentRuntime` 每次运行前通过 `assertSessionReady` 核验对应分桶处于 `active`。`AgentRuntime.verifyConsistency()` 校验会话集合与 `TodoStore` 分桶集合是否严格 1-to-1 且状态一致（无缺桶、无孤儿数据）。
 
 ### `todo` 工具实现示例
 
@@ -248,13 +251,15 @@ export interface WeatherProvider {
 | `todo` | `src/tools/todo.ts` | 与 Session 严格 1-to-1 绑定 | `action`、`title`、`id`、`status` | 按会话显式建桶，关闭时冻结、删除时回收，单工具收敛四种操作 |
 | `calculator` | `src/tools/calculator.ts` | 无状态 | `expression` | 手写递归下降算术解析器，支持四则与取余运算，兼容括号和负数，拦截除零与非法字符 |
 | `weather` | `src/tools/weather.ts` | 无状态（外部 HTTP 接口） | `city` | 通过 `WeatherProvider` 接入 Open-Meteo 真实天气查询，支持超时与后缀回退 |
+| `memory` | `src/tools/memory.ts` | 按 `(userId, projectPath)` 隔离，支持全局共享 | `action`、`id`、`query`、`scope`、`kind`、`title`、`content` | 渐进式读写（`list`/`search` 返回摘要，`read` 读全文），底层走 `SqliteMemoryStore`（详见 [memory.md](memory.md)） |
+| `memory_dream` | `src/tools/memory.ts` | 锁定单一 `(userId, projectPath)` 作用域 | `action`、`id`、`sourceIds`、`query`、`title`、`content` | 仅供 `runMemoryDreamLoop` 独立注册表使用，提供当前作用域完整增删查改与合并/替代/归档/升级 |
 
 ## 七、新增工具步骤
 
 1. 在 `src/tools/` 下编写工厂函数，返回符合 `Tool` 接口的对象并声明完整 `parameters` Schema。
-2. 若工具需要保存会话级状态，通过外部 Store 注入并在 `execute` 内按 `context.sessionId` 强校验读写。
+2. 若工具需要保存会话级状态，通过外部 Store 注入并实现 `SessionResourceLifecycle` 注册到 `AgentRuntime`，在 `execute` 内按 `context.sessionId` 强校验读写。若工具保存跨会话用户级状态（如记忆），按 `context.userId` 隔离。
 3. 若工具访问外部网络或服务，先抽离独立 Provider 接口（支持自定义超时与测试替身），再由工具工厂组装。
-4. 在初始化阶段通过 `registry.register(tool)` 注册，主循环与 OpenAI 工具声明会自动生效。
+4. 在初始化阶段通过 `runtime.registerTool(tool)` 注册，主循环与 OpenAI 工具声明会自动生效。
 
 ## 八、后续增强项
 

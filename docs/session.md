@@ -1,42 +1,39 @@
 # 会话管理设计
 
-本文档说明多窗口会话隔离与生命周期状态机，并列出排队、Steering 投递入口和 CLI 指令。有状态工具（如 `todo`）的绑定校验细节见 [tools.md](tools.md)。
+本文档说明 `SessionManager` 的纯数据容器结构、生命周期状态机，以及队列投递和 CLI 指令。顶层宿主装配与资源联动见 [runtime.md](runtime.md)，有状态工具 `todo` 的资源适配器细节见 [tools.md](tools.md)。
 
-源码位置：`src/session/manager.ts`、`src/session/queue.ts`、`src/cli.ts`
+源码位置：`src/session/manager.ts`、`src/session/queue.ts`、`src/session/id.ts`、`src/cli.ts`
 
-## 一、多窗口隔离与队列模型
+## 一、纯会话容器与队列模型
 
-同一用户可开启多个独立会话。每个会话只保存纯数据（`metadata` 和 `messages`）与专属输入队列 `SessionInputQueue`，对话时调用无状态函数 `runCoreLoop`（见 [core-loop.md](core-loop.md)），共用 `LLMClient`、`ToolRegistry` 和 `HookRegistry`。
+`SessionManager` 只持有会话数据和队列状态，不依赖 `LLMClient`、`ToolRegistry`、`HookRegistry` 或任何具体工具存储。每个会话保存三部分独立数据：元数据 `metadata`、对话历史 `messages` 和专属输入队列 `SessionInputQueue`。循环执行和附属资源联动由上层 `AgentRuntime` 统一驱动。
 
 ```mermaid
 flowchart LR
-    SM["SessionManager"] --> S1["Session: win-1 (metadata + messages + queue)"]
+    RT["AgentRuntime"] --> SM["SessionManager (纯会话状态机)"]
+    SM --> S1["Session: win-1 (metadata + messages + queue)"]
     SM --> S2["Session: win-2 (metadata + messages + queue)"]
 
-    S1 --> LOOP["src/loops/core-loop.ts (runCoreLoop)"]
-    S2 --> LOOP
-    S1 -. "手动或 Hook 触发" .-> COMP["src/loops/compaction.ts (runCompactionLoop)"]
-
-    LOOP --> HOOKS["共享 HookRegistry"]
-    LOOP --> REG["共享 ToolRegistry"]
-    REG -- "透传 ctx.sessionId" --> RES["各会话专属工具状态"]
+    RT -- "取出消息副本与 queue 调度" --> LOOP["runCoreLoop"]
+    RT -- "手动折叠历史" --> COMP["runCompactionLoop"]
+    RT -- "同步驱动 onCreate/onClose/onDelete" --> RES["SessionResourceLifecycle[]"]
 ```
 
 ## 二、会话生命周期状态机
 
 ```mermaid
 stateDiagram-v2
-    [*] --> idle: createSession() 初始化纯数据与绑定资源
-    idle --> running: chat() 或 submit() 启动 runCoreLoop
-    running --> running: steer() 强打断转向 / enqueue() 入 Follow-up 队列
-    running --> idle: 循环结束、异常或 abortSession() 取消后复位
-    idle --> idle: compactSession() 调度独立压缩循环更新历史
-    idle --> closed: closeSession() 冻结为只读归档
-    idle --> [*]: deleteSession() 移除会话并释放资源
-    closed --> [*]: deleteSession() 移除会话并释放资源
+    [*] --> idle: create() 初始化元数据、消息与队列
+    idle --> running: beginRun() 锁定运行并创建 AbortController
+    running --> running: queue.enqueueSteer() 抢占 / queue.enqueueFollowUp() 排队
+    running --> idle: finishRun() 写回已提交历史并释放锁
+    idle --> idle: replaceMessages() 写回压缩后的历史
+    idle --> closed: close() 清空队列并冻结为只读归档
+    idle --> [*]: delete() 清空队列并移除会话记录
+    closed --> [*]: delete() 移除归档会话记录
 ```
 
-### 状态允许操作表
+### Runtime 对外投递状态允许操作表
 
 | 会话状态 | `chat()` | `submit(..., 'steer')` | `submit(..., 'queue')` | `abortSession` | `compactSession` | `closeSession` | `deleteSession` |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -45,15 +42,17 @@ stateDiagram-v2
 | `closed` | 拒绝 | 拒绝 | 拒绝 | 返回 false | 拒绝 | 拒绝 | 允许 |
 | 已删除 | 拒绝 | 拒绝 | 拒绝 | 拒绝 | 拒绝 | 拒绝 | 拒绝 |
 
-## 三、投递模式与并发规则
+## 三、隔离与并发规则
 
-1. **ID 合法性与唯一性**：`validateSessionId` 限制为 1-64 位字母、数字、下划线或连字符，创建时拦截重名会话。
-2. **原子创建与回滚**：`createSession` 按顺序初始化绑定资源与会话初始消息，任一步失败自动清理已分配资源，防止残留孤儿状态。
-3. **空闲直跑、忙碌按策略分流**：空闲会话收到 `submit` 立即启动 `runCoreLoop`。运行中的会话按投递模式分流，`steer` 通过 `SessionInputQueue.enqueueSteer` 递增 epoch 立即抢占，`queue` 排入 Follow-up 队列等待当前轮收尾后衔接执行。
-4. **单会话串行提交、跨会话并发**：同一会话通过状态锁保证历史写回串行，运行中禁止 `closeSession`、`deleteSession` 和手动 `compactSession`。不同会话互不阻塞，可并发执行。
-5. **生命周期联动与校验**：`createSession`、`closeSession`、`deleteSession` 同步更新绑定资源的状态，`verifyConsistency()` 用于核查绑定一致性（详见 [tools.md](tools.md)）。
+1. **身份与项目字段校验**：`validateSessionId` 限制为 1-64 位字母、数字、下划线或连字符，创建时拦截重名会话。`validateUserId` 拦住空白用户标识。`normalizeProjectPath` 规范化预留的项目路径字段，供多工作区记忆隔离使用。
+2. **只读防御拷贝**：`getMessages`、`getMetadata` 和 `getSnapshot` 均返回浅拷贝，避免外部直接篡改会话内部数组和状态。
+3. **空闲直跑、忙碌按策略分流**：空闲会话经由 `AgentRuntime.submit` 调用 `beginRun` 启动 `runCoreLoop`。运行中的会话按投递模式进入 `SessionInputQueue`，`steer` 递增 epoch 立即抢占，`queue` 排入 Follow-up 队列等待当前轮收尾后衔接执行。
+4. **单会话串行提交、跨会话并发**：同一会话通过 `running` 状态锁保证历史写回串行，运行中禁止 `close`、`delete` 和手动 `compactSession`。不同会话互不阻塞，可并发执行。
+5. **主动取消回滚**：`abort` 清空待处理队列并触发当前步的 `AbortController`，循环退出后由 `finishRun` 保留取消前的历史并复位为 `idle`。
 
 ## 四、CLI 多会话指令
+
+`src/cli.ts` 通过 `createDefaultRuntime` 初始化完整运行环境，支持在单个终端内切换多窗口会话：
 
 | 指令 | 作用 |
 | --- | --- |
@@ -61,6 +60,8 @@ stateDiagram-v2
 | `/sessions` | 列出所有会话的状态与消息数，以及待办统计和摘要状态 |
 | `/switch <id>` | 切换到指定会话继续聊天 |
 | `/todos` | 查看当前会话的待办列表 |
+| `/memories [状态]` | 查看当前用户的长期记忆列表（支持 `active`、`archived`、`superseded`、`all`） |
+| `/dream` | 手动触发当前作用域的记忆整理循环（`runMemoryDreamLoop`） |
 | `/compact` | 对当前会话调度独立压缩循环折叠旧历史 |
 | `/close [id]` | 关闭当前或指定会话（只读归档） |
 | `/delete <id>` | 删除指定会话并释放关联资源 |

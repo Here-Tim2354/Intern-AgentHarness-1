@@ -1,12 +1,12 @@
 # 核心循环与输出解析设计
 
-本文档说明无状态核心循环 `runCoreLoop` 的双层执行流程、CST-Pilot 风格强打断 Steering 与 Follow-up 排队机制，以及模型输出解析和协议回注规则。各生命周期时机的 Hook 契约见 [hooks.md](hooks.md)，会话层投递入口见 [session.md](session.md)。
+本文档说明无状态核心循环 `runCoreLoop` 的双层执行流程、CST-Pilot 风格强打断 Steering 与 Follow-up 排队机制，以及模型输出解析和协议回注规则。顶层宿主调度见 [runtime.md](runtime.md)，各生命周期时机的 Hook 契约见 [hooks.md](hooks.md)，会话层状态机见 [session.md](session.md)。
 
 源码位置：`src/loops/core-loop.ts`、`src/loops/prompts.ts`、`src/llm/client.ts`、`src/llm/parser.ts`、`src/trace/logger.ts`
 
 ## 一、双层循环执行流程
 
-`runCoreLoop(params)` 不持有内部状态，也不原地修改调用方传入的 `messages`。内部由外层 Follow-up 排队循环与内层「工具调用 + 强打断 Steering」循环共同运行。
+`runCoreLoop(params)` 不持有内部状态，也不原地修改调用方传入的 `messages`。运行时由 `AgentRuntime` 注入当前会话的 `sessionId`、`userId`、`projectPath` 与队列句柄，内部由外层 Follow-up 排队循环与内层「工具调用 + 强打断 Steering」循环共同运行。
 
 ```mermaid
 flowchart TD
