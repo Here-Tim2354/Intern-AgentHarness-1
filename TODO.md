@@ -22,8 +22,8 @@
 
 ### 阶段 1：TS 工程骨架与最小 ReAct 循环
 - [x] 初始化 Git 仓库、TypeScript 工程、`.gitignore`（屏蔽 `.env` 与密钥文件）及 `.env.example`
-- [x] 按领域拆分类型系统为 `src/types/`（`message`、`tool`、`llm`、`trace`、`hook`、`loop`、`session`、`runtime`、`memory`）
-- [x] 接入官方 `openai` SDK（环境变量读取配置、超时与错误包装、可注入测试替身）
+- [x] 按领域拆分类型系统为 `src/types/`（`message`、`tool`、`llm`、`trace`、`hook`、`loop`、`session`、`runtime`、`memory`、`logging`）
+- [x] 接入官方 `openai` SDK（优先 OpenAI Responses API，不支持时自动降级 Chat Completions，环境变量读取配置、支持 DeepSeek `high` 思考与 `reasoningItems` 回传）
 - [x] 实现工具注册机制与 JSON Schema 参数校验（`ToolRegistry`、`validateToolArguments`）
 - [x] 实现 LLM 输出解析逻辑（优先原生 `tool_calls` + 思考字段，兜底 `<tool_call>` 与 ReAct 文本格式）
 - [x] 统一建立 `src/loops/` 目录，实现无状态核心循环 `runCoreLoop`（`core-loop.ts`，含 8 个明确时机、CST-Pilot 风格强打断 Steering 与 Follow-up 排队）
@@ -35,7 +35,7 @@
 - [x] 实现与 Session 严格 1-to-1 绑定的 `todo` 工具（`createTodoSessionResource` 适配）、`calculator` 以及接入 Open-Meteo 真实查询的 `weather` 工具（`WeatherProvider` 接口）
 - [x] 抽离纯会话容器与状态机 `SessionManager`（不依赖 LLM、工具与 Hook）
 - [x] 实现顶层宿主 `AgentRuntime`、`TraceHub` 多订阅分发与 `createDefaultRuntime`（支持 `SessionResourceLifecycle` 联动与回滚、自动注入 `userId`/`sessionId`）
-- [x] 升级 CLI 交互入口接入 `createDefaultRuntime`（支持 `/new`、`/sessions`、`/switch`、`/todos`、`/memories`、`/dream`、`/compact`、`/close`、`/delete`）
+- [x] 升级 CLI 交互入口接入 `createDefaultRuntime`（基于 `ink` + `commander` 实现 5 标签实时 TUI 页面，支持 `--sim` 离线模式与 `pnpm sim` 并发压测）
 - [x] 编写 Runtime 与会话专题文档（`docs/runtime.md`、`docs/session.md`）
 - [ ] 按需补充 `search`（mock）与 `read_docs` 工具
 
@@ -45,8 +45,8 @@
 - [x] 实现单会话排队（Follow-up）与 CST-Pilot 风格强打断 Steering（LLM 抢占 + 工具跳过补齐协议）
 - [x] 实现会话记录 JSONL 落盘与重启恢复（`FileSessionTranscriptStore` + `InMemorySessionTranscriptStore`），并接入 `memory` 与 `memory_dream` 历史会话检索与分页读取
 - [x] 实现以工具为单位的 Memory 能力（基于 `node:sqlite` 持久化、预留 `projectPath`、两层遗忘机制、独立整理循环 `runMemoryDreamLoop`、30 分钟定时与 `/dream` 调度、默认随系统提示词注入的 4000 字上限简要记忆 Hook，并完成 `docs/memory.md`）
-- [x] 实现按 `loopName` 区分的结构化 Trace 与执行日志（`TraceLogger`）
-- [ ] 补充 Trace 落盘导出或格式化查看能力
+- [x] 实现按 `loopName` 区分的结构化 Trace 与多槽日志系统（`TraceLogger` + `StructuredLogger`，支持环形缓冲实时观测与 JSONL 落盘）
+- [x] 构建离线大规模模拟压测引擎（`SimulationLLMClient` + `runSimulationSuite`），编写 `docs/logging-and-cli.md` 并覆盖单测
 
 ### 阶段 4：测试用例
 - [x] 搭建确定性 `ScriptedLLMClient`，零 API Key 跑通测试
@@ -56,6 +56,9 @@
 - [x] 覆盖独立 Hook 系统、上下文压缩循环与强打断 Steering / Follow-up 排队专项测试
 - [x] 覆盖会话记录 JSONL 落盘、崩溃恢复、跨重启续聊以及 AI 历史会话检索与权限拦截测试
 - [x] 覆盖 Memory 跨会话召回、SQLite 持久化、双级作用域隔离、遗忘机制、Dream 整理循环（全 CRUD + 隔离 + 降级 + 定时调度）与放置位置测试
+- [x] 覆盖日志系统、Ink TUI 渲染与离线大规模并发模拟压测测试（`tests/logging-simulation-tui.test.tsx`）
+- [x] 构建长时工程浸泡与压力测试体系（`src/simulation/{invariants,chaos,soak}.ts`、`pnpm soak`、`tests/stress-soak.test.ts`、`tests/live/stress-live.test.ts` 与 `docs/stress-testing.md`），覆盖健壮性、生命周期安全、磁盘重启恢复、混沌故障与多小时运行
+- [x] 编写并实跑 14 条真实模型集成、压测与高难度工程用例（`pnpm test:live`，基于 `deepseek-flash` high 与 Responses API 覆盖链式工具、双窗口隔离、计算、SQLite 记忆与 supersede、JSONL 重启检索、真实压缩、Dream 整理、在途 Steering、多纪元浸泡、12KB 截断自纠、多轮项目重启验收、256×256 GEMM+Softmax 算子优化与并发 DAG 调度器工程开发）
 
 ### 阶段 5：文档、架构题与提交自检
 - [ ] 讨论并定稿 5 道架构设计题文档

@@ -71,7 +71,7 @@ flowchart LR
 
 ### 解析关键规则
 
-1. **思考过程隔离**：`reasoning_content`、`reasoning`、`<think>`、`<thought>` 和 `Thought:` 都会归入 `thought`，保存在内部消息与 `TraceEvent` 中供观测，默认不拼接回后续发给模型的 `content`。
+1. **思考过程隔离与双协议回传**：`reasoning_content`、`reasoning`、`<think>`、`<thought>` 和 `Thought:` 都会归入 `thought`，保存在内部消息与 `TraceEvent` 中供观测，默认不拼接回后续发给模型的 `content`。`OpenAIAdapter` 默认优先使用 OpenAI Responses API（`apiMode = 'auto'`，固定 `store: false`，多步工具调用原样回传 `reasoningItems` 与 `function_call` / `function_call_output` 配对），仅在上游明确不支持 `/responses` 时自动降级到 Chat Completions 并兼容 DeepSeek `reasoning_content` 字段。
 2. **参数容错**：参数字符串为空时解析为 `{}`。JSON 损坏或非对象时不抛异常，写入 `ToolCall.parseError`，交由工具执行层包装为错误 Observation 回传给模型自纠。
 3. **多协议兼容**：优先走 OpenAI 原生 `tool_calls`，同时兜底 `<tool_call>{...}</tool_call>` 和经典 ReAct `Action / Action Input` 文本格式。
 
@@ -91,7 +91,7 @@ flowchart LR
 单次 `runCoreLoop()` 产出的所有 `TraceEvent` 均带有 `loopName = 'core'`，可通过参数 `onTrace` 实时消费或从 `result.traces` 统一读取：
 
 1. `run_start` / `turn_start` / `turn_end`：记录循环起止与每轮待投递消息数。
-2. `llm_request` / `llm_response`：请求侧记录消息数与工具数。响应侧记录决策类型与协议来源，同时记录耗时和 Token 用量。
+2. `llm_request` / `llm_response`：请求侧记录消息数与工具数。响应侧记录实际协议接口（`responses` 或 `chat_completions`）、决策类型与协议来源，同时记录耗时和 Token 用量。
 3. `tool_call` / `tool_result`：调用前记录工具名、入参与解析错误。执行后记录状态、输出摘要与耗时。
 4. `steered` / `follow_up_dequeued` / `hook_error`：记录强打断转向、排队出队与 Hook 隔离异常。
 5. `run_complete` / `max_steps_reached` / `error`：记录终止状态与原因。
