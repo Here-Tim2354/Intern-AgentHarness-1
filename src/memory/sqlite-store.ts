@@ -135,6 +135,7 @@ function mapRowToEntry(row: RawMemoryRow): MemoryEntry {
  */
 export class SqliteMemoryStore implements MemoryStore {
   private readonly db: DatabaseSync;
+  private readonly isFileBacked: boolean;
   private readonly defaultEpisodicTtlMs: number;
   private readonly accessRenewalTtlMs: number;
   private readonly maxActivePerScope: number;
@@ -143,7 +144,8 @@ export class SqliteMemoryStore implements MemoryStore {
 
   constructor(options: SqliteMemoryStoreOptions = {}) {
     const dbPath = options.dbPath ?? ':memory:';
-    if (dbPath !== ':memory:') {
+    this.isFileBacked = dbPath !== ':memory:';
+    if (this.isFileBacked) {
       mkdirSync(dirname(dbPath), { recursive: true });
     }
 
@@ -153,7 +155,7 @@ export class SqliteMemoryStore implements MemoryStore {
     this.maxActivePerScope = Math.max(1, options.maxActivePerScope ?? DEFAULT_MAX_ACTIVE_PER_SCOPE);
     this.minSearchScore = options.minSearchScore ?? DEFAULT_MIN_SEARCH_SCORE;
 
-    if (dbPath !== ':memory:') {
+    if (this.isFileBacked) {
       this.db.exec('PRAGMA journal_mode = WAL;');
     }
     this.db.exec('PRAGMA busy_timeout = 5000;');
@@ -845,7 +847,20 @@ export class SqliteMemoryStore implements MemoryStore {
       .run(cleanUser, dbProjectPath, nowIso, summary);
   }
 
+  /** 对文件型 SQLite 执行 WAL 检查点截断，避免长时浸泡运行期间 -wal 文件无限增长 */
+  checkpoint(): void {
+    if (!this.isFileBacked) {
+      return;
+    }
+    try {
+      this.db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+    } catch {
+      // 检查点失败不阻碍正常关闭
+    }
+  }
+
   close(): void {
+    this.checkpoint();
     this.db.close();
   }
 }

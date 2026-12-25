@@ -127,7 +127,7 @@ describe('独立压缩循环 runCompactionLoop', () => {
       weatherProvider: new MockWeatherProvider(),
       autoCompaction: {
         maxContextChars: 120,
-        keepRecentTurns: 1,
+        keepRecentTurns: 2,
         llm: compactionLlm,
         onCompacted: () => {
           compactionTriggeredCount += 1;
@@ -154,7 +154,10 @@ describe('独立压缩循环 runCompactionLoop', () => {
     );
     expect(thirdReq.messages.some((m) => m.content?.includes('18:00'))).toBe(true);
 
-    // 手动 compactSession 也能同步压缩持久化历史
+    // 第 3 轮自动压缩结果已直接写回会话历史（保留最近 2 轮）
+    expect(runtime.getSession('long-1').hasCompactionSummary).toBe(true);
+
+    // 手动 compactSession 进一步收紧到仅保留 1 轮，验证滚动二次压缩写回
     const manual = await runtime.compactSession('long-1', {
       keepRecentTurns: 1,
       llm: new ScriptedLLMClient([{ content: '手动压缩最终摘要', toolCalls: [] }]),

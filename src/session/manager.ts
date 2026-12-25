@@ -256,6 +256,7 @@ export class SessionManager {
     sessionId: string,
     committedMessages?: readonly Message[],
     appendedMessages?: readonly Message[],
+    historyReplaced = false,
   ): void {
     const record = this.sessions.get(sessionId);
     if (!record) {
@@ -271,15 +272,19 @@ export class SessionManager {
     record.activeRun = undefined;
 
     if (this.transcriptStore && committedMessages) {
-      if (appendedMessages && appendedMessages.length > 0) {
+      if (historyReplaced || committedMessages.length < prevLength) {
+        this.transcriptStore.saveMessagesReplaced(
+          record.metadata.id,
+          record.messages,
+          'compaction',
+        );
+      } else if (appendedMessages && appendedMessages.length > 0) {
         this.transcriptStore.appendMessages(record.metadata.id, appendedMessages);
       } else if (committedMessages.length > prevLength) {
         this.transcriptStore.appendMessages(
           record.metadata.id,
           committedMessages.slice(prevLength),
         );
-      } else if (committedMessages.length < prevLength) {
-        this.transcriptStore.saveMessagesReplaced(record.metadata.id, record.messages, 'sync');
       }
     }
   }

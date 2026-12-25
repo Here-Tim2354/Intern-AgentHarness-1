@@ -14,6 +14,8 @@ export interface AgentRunResult {
   loopName: string;
   messages: Message[];
   newMessages: Message[];
+  /** 若本轮运行期间自动压缩改写了工作历史，置为 true 以便持久化层写入替换快照 */
+  historyReplaced?: boolean;
   traces: TraceEvent[];
   error?: string;
 }

@@ -7,7 +7,14 @@
   },
   "files": {
     "ignoreUnknown": false,
-    "includes": ["src/**/*.ts", "tests/**/*.ts", "vitest.config.ts"]
+    "includes": [
+      "src/**/*.ts",
+      "src/**/*.tsx",
+      "tests/**/*.ts",
+      "tests/**/*.tsx",
+      "vitest.config.ts",
+      "vitest.live.config.ts"
+    ]
   },
   "formatter": {
     "enabled": true,

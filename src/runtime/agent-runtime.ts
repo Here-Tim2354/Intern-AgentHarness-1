@@ -345,7 +345,12 @@ export class AgentRuntime {
       onTrace: this.traceHub.createSink(),
     })
       .then((result) => {
-        this.sessions.finishRun(metadata.id, result.messages, result.newMessages);
+        this.sessions.finishRun(
+          metadata.id,
+          result.messages,
+          result.newMessages,
+          Boolean(result.historyReplaced),
+        );
         return result;
       })
       .catch((err) => {

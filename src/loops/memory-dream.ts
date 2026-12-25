@@ -242,8 +242,8 @@ export async function runMemoryDreamLoop(
       content: [
         `当前时间：${now.toISOString()}`,
         `目标作用域：userId=${userId}，projectPath=${projectPath ?? '(global)'}`,
-        `规则预清理已完成：过期归档 ${mutations.expiredSwept} 条，容量驱逐 ${mutations.evicted} 条。当前该作用域共有 ${scopedEntries.length} 条记忆记录。`,
-        '请先调用 memory_dream(action="list") 浏览标题索引，按需检索或读取正文后执行整理，完成后输出简短中文总结。',
+        `规则预清理已完成：过期归档 ${mutations.expiredSwept} 条，容量驱逐 ${mutations.evicted} 条。当前该作用域共有 ${scopedEntries.length} 条记忆记录，可用步数上限 ${maxSteps} 步。`,
+        '请先调用 memory_dream(action="list") 浏览标题索引，尽量在同一步并行批量读取或整理，并留出最后 1 步输出简短中文总结。',
       ].join('\n'),
     },
   ];
@@ -299,6 +299,7 @@ export async function runMemoryDreamLoop(
         step,
         'llm_response',
         {
+          api: rawResponse.api,
           kind: parsed.kind,
           protocol: parsed.kind === 'tool_call' ? parsed.protocol : 'text',
           toolCallCount: parsed.kind === 'tool_call' ? parsed.toolCalls.length : 0,
@@ -333,6 +334,7 @@ export async function runMemoryDreamLoop(
         role: 'assistant',
         content: parsed.content ?? null,
         thought: parsed.thought,
+        reasoningItems: parsed.reasoningItems,
         toolCalls: parsed.toolCalls,
         protocol: parsed.protocol,
       });

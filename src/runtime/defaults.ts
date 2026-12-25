@@ -5,6 +5,9 @@ import {
   type MemoryIndexHookOptions,
 } from '../hooks/index.js';
 import { OpenAIAdapter } from '../llm/client.js';
+import { StructuredLogger } from '../logging/logger.js';
+import { JsonlFileLogSink } from '../logging/sinks.js';
+import { attachLoggerToRuntime } from '../logging/trace-bridge.js';
 import { SqliteMemoryStore, type SqliteMemoryStoreOptions } from '../memory/index.js';
 import {
   FileSessionTranscriptStore,
@@ -21,6 +24,7 @@ import type {
   AgentHook,
   CompactionResult,
   LLMClient,
+  LogLevel,
   MemoryStore,
   SessionResourceLifecycle,
   SessionTranscriptStore,
@@ -33,6 +37,7 @@ export interface DefaultAutoCompactionOptions {
   keepRecentTurns?: number;
   llm?: LLMClient;
   timeoutMs?: number;
+  maxCachedSessions?: number;
   onCompacted?: (sessionId: string, result: CompactionResult) => void;
 }
 
@@ -59,6 +64,12 @@ export interface DefaultRuntimeOptions {
   toolOutputMaxChars?: number;
   /** 可选开启自动上下文压缩 Hook，压缩 Trace 自动接入 Runtime TraceHub */
   autoCompaction?: DefaultAutoCompactionOptions;
+  /** 可选外部注入结构化日志器；缺省时自动创建并绑定到 Runtime TraceHub */
+  logger?: StructuredLogger;
+  /** 可选 JSONL 日志落盘路径 */
+  logFile?: string;
+  /** 日志最低输出级别，默认 info */
+  logLevel?: LogLevel;
   systemPrompt?: string;
   maxSteps?: number;
   temperature?: number;
@@ -70,6 +81,7 @@ export interface DefaultRuntimeBundle {
   todoStore: TodoStore;
   memoryStore: MemoryStore;
   sessionStore: SessionTranscriptStore;
+  logger: StructuredLogger;
 }
 
 /**
@@ -111,6 +123,16 @@ export function createDefaultRuntime(options: DefaultRuntimeOptions = {}): Defau
     onTrace: options.onTrace,
   });
 
+  const logger =
+    options.logger ??
+    new StructuredLogger({
+      minLevel: options.logLevel ?? 'info',
+    });
+  if (options.logFile) {
+    logger.addSink(new JsonlFileLogSink(options.logFile));
+  }
+  attachLoggerToRuntime(runtime, logger);
+
   const maxChars = options.toolOutputMaxChars ?? 4000;
   if (maxChars > 0) {
     runtime.registerHook(createToolOutputTruncationHook(maxChars));
@@ -129,6 +151,7 @@ export function createDefaultRuntime(options: DefaultRuntimeOptions = {}): Defau
         keepRecentTurns: options.autoCompaction.keepRecentTurns,
         llm: options.autoCompaction.llm ?? llm,
         timeoutMs: options.autoCompaction.timeoutMs,
+        maxCachedSessions: options.autoCompaction.maxCachedSessions,
         onCompacted: options.autoCompaction.onCompacted,
         onTrace: runtime.createTraceSink(),
       }),
@@ -147,5 +170,5 @@ export function createDefaultRuntime(options: DefaultRuntimeOptions = {}): Defau
     runtime.startMemoryDreamScheduler(scheduleOpts);
   }
 
-  return { runtime, todoStore, memoryStore, sessionStore };
+  return { runtime, todoStore, memoryStore, sessionStore, logger };
 }

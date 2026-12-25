@@ -1,5 +1,6 @@
 export * from './hook.js';
 export * from './llm.js';
+export * from './logging.js';
 export * from './loop.js';
 export * from './memory.js';
 export * from './message.js';

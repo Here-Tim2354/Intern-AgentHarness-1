@@ -205,8 +205,12 @@ export class HookRunner {
     return appended;
   }
 
-  async runBeforeLLMRequest(ctx: BeforeLLMRequestHookContext): Promise<Message[]> {
+  async runBeforeLLMRequestDetailed(ctx: BeforeLLMRequestHookContext): Promise<{
+    requestMessages: Message[];
+    committedWorkingMessages?: Message[];
+  }> {
     let currentMessages: Message[] = ctx.messages.map((m) => ({ ...m }));
+    let committedWorkingMessages: Message[] | undefined;
     const injections: ContextInjection[] = [];
 
     for (const hook of this.getHooks()) {
@@ -217,7 +221,10 @@ export class HookRunner {
           ...ctx,
           messages: currentMessages,
         });
-        if (res?.messages) {
+        if (res?.commitWorkingMessages) {
+          committedWorkingMessages = res.commitWorkingMessages.map((m) => ({ ...m }));
+          currentMessages = res.commitWorkingMessages.map((m) => ({ ...m }));
+        } else if (res?.messages) {
           currentMessages = res.messages.map((m) => ({ ...m }));
         }
         if (res?.injections?.length) {
@@ -235,7 +242,15 @@ export class HookRunner {
       }
     }
 
-    return applyContextInjections(currentMessages, injections);
+    return {
+      requestMessages: applyContextInjections(currentMessages, injections),
+      committedWorkingMessages,
+    };
+  }
+
+  async runBeforeLLMRequest(ctx: BeforeLLMRequestHookContext): Promise<Message[]> {
+    const detailed = await this.runBeforeLLMRequestDetailed(ctx);
+    return detailed.requestMessages;
   }
 
   async runAfterLLMResponse(ctx: AfterLLMResponseHookContext): Promise<ParsedModelOutput> {

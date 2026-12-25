@@ -176,12 +176,15 @@ export async function runCoreLoop(params: CoreLoopParams): Promise<AgentRunResul
 
   const working: Message[] = [...baseMessages];
   const turnStartIndex = working.length;
+  let historyReplaced = false;
   const toolDefinitions = params.registry.getDefinitions();
 
   let pendingMessages: UserMessage[] = [{ role: 'user', content: params.userInput }];
   let executedSteps = 0;
   let lastAnswer = '';
   let finalStatus: AgentRunResult['status'] = 'completed';
+  // 在 runAgentStart 之前即锁定 steering epoch 基线，消除 submit 后到首步 LLM 请求之间的微任务抢占盲区
+  let turnSteerBaseline = params.queues?.steeringPreempt?.currentEpoch();
 
   logger.record(sessionId, 0, 'run_start', {
     inputLength: params.userInput.length,
@@ -244,11 +247,8 @@ export async function runCoreLoop(params: CoreLoopParams): Promise<AgentRunResul
         }
         pendingMessages = [];
 
-        // 记录本步开始时的 steering epoch 基线，仅响应此后新到达的强打断
-        const turnSteerBaseline = params.queues?.steeringPreempt?.currentEpoch();
-
         // 2. 时机: before_llm_request（纯代码 Hook 执行上下文裁剪、压缩、提示词/记忆注入）
-        const requestMessages = await hookRunner.runBeforeLLMRequest({
+        const beforeReq = await hookRunner.runBeforeLLMRequestDetailed({
           sessionId,
           userId,
           projectPath,
@@ -258,6 +258,11 @@ export async function runCoreLoop(params: CoreLoopParams): Promise<AgentRunResul
           messages: working,
           tools: toolDefinitions,
         });
+        if (beforeReq.committedWorkingMessages) {
+          working.splice(0, working.length, ...beforeReq.committedWorkingMessages);
+          historyReplaced = true;
+        }
+        const requestMessages = beforeReq.requestMessages;
 
         logger.record(sessionId, step, 'llm_request', {
           messageCount: requestMessages.length,
@@ -309,6 +314,7 @@ export async function runCoreLoop(params: CoreLoopParams): Promise<AgentRunResul
           });
           logger.record(sessionId, step, 'turn_end', { steered: true, toolResultCount: 0 });
           hasMoreToolCalls = false;
+          turnSteerBaseline = params.queues?.steeringPreempt?.currentEpoch();
           pendingMessages = (await params.queues?.drainSteering?.()) ?? [];
           continue;
         }
@@ -333,6 +339,7 @@ export async function runCoreLoop(params: CoreLoopParams): Promise<AgentRunResul
           step,
           'llm_response',
           {
+            api: rawResponse.api,
             kind: parsed.kind,
             protocol: parsed.kind === 'tool_call' ? parsed.protocol : 'text',
             hasThought: Boolean(parsed.thought),
@@ -348,6 +355,7 @@ export async function runCoreLoop(params: CoreLoopParams): Promise<AgentRunResul
             role: 'assistant',
             content: parsed.answer,
             thought: parsed.thought,
+            reasoningItems: parsed.reasoningItems,
           };
           working.push(assistantMsg);
           lastAnswer = parsed.answer;
@@ -373,6 +381,7 @@ export async function runCoreLoop(params: CoreLoopParams): Promise<AgentRunResul
             break outer;
           }
 
+          turnSteerBaseline = params.queues?.steeringPreempt?.currentEpoch();
           pendingMessages = (await params.queues?.drainSteering?.()) ?? [];
           if (turnEndRes.action === 'continue' && pendingMessages.length === 0) {
             hasMoreToolCalls = true;
@@ -385,6 +394,7 @@ export async function runCoreLoop(params: CoreLoopParams): Promise<AgentRunResul
           role: 'assistant',
           content: parsed.content ?? null,
           thought: parsed.thought,
+          reasoningItems: parsed.reasoningItems,
           toolCalls: parsed.toolCalls,
           protocol: parsed.protocol,
         };
@@ -568,11 +578,13 @@ export async function runCoreLoop(params: CoreLoopParams): Promise<AgentRunResul
           break outer;
         }
 
+        turnSteerBaseline = params.queues?.steeringPreempt?.currentEpoch();
         pendingMessages = (await params.queues?.drainSteering?.()) ?? [];
         hasMoreToolCalls = !steeredDuringTools;
       }
 
       // 7. 外层排队检查：当前轮次自然结束后，消费 Follow-up 队列继续推进
+      turnSteerBaseline = params.queues?.steeringPreempt?.currentEpoch();
       const followUps = (await params.queues?.drainFollowUp?.()) ?? [];
       if (followUps.length > 0) {
         logger.record(sessionId, executedSteps, 'follow_up_dequeued', {
@@ -593,7 +605,12 @@ export async function runCoreLoop(params: CoreLoopParams): Promise<AgentRunResul
     }
 
     const committedMessages = finalStatus === 'aborted' ? baseMessages : working;
-    const newMessages = finalStatus === 'aborted' ? [] : working.slice(turnStartIndex);
+    const newMessages =
+      finalStatus === 'aborted'
+        ? []
+        : historyReplaced
+          ? working.slice(1)
+          : working.slice(turnStartIndex);
 
     await hookRunner.runAgentEnd({
       sessionId,
@@ -615,6 +632,7 @@ export async function runCoreLoop(params: CoreLoopParams): Promise<AgentRunResul
       loopName: CORE_LOOP_NAME,
       messages: committedMessages,
       newMessages,
+      ...(historyReplaced ? { historyReplaced: true } : {}),
       traces: logger.getEvents(),
     };
   } catch (err) {

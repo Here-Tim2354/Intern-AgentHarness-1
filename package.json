@@ -28,6 +28,9 @@
   },
   "scripts": {
     "dev": "tsx src/cli.ts",
+    "dev:sim": "tsx src/cli.ts --sim",
+    "sim": "tsx src/cli.ts sim",
+    "soak": "tsx src/cli.ts soak",
     "start": "node dist/cli.js",
     "build": "tsc -p tsconfig.build.json",
     "clean": "node -e \"import('node:fs').then(fs => fs.rmSync('dist', { recursive: true, force: true }))\"",
@@ -36,15 +39,20 @@
     "format": "biome check --write",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:live": "vitest run --config vitest.live.config.ts",
     "check": "pnpm lint && pnpm typecheck && pnpm build && pnpm test"
   },
   "dependencies": {
+    "commander": "^15.1.0",
     "dotenv": "^16.4.7",
-    "openai": "^4.77.0"
+    "ink": "^8.0.0",
+    "openai": "^4.77.0",
+    "react": "^19.3.1"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.12",
     "@types/node": "^22.10.2",
+    "@types/react": "^19.3.4",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
     "vitest": "^3.0.5"

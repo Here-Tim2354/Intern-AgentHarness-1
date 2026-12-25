@@ -197,6 +197,7 @@ export function parseModelOutput(raw: RawLLMResponse): ParsedModelOutput {
       kind: 'tool_call',
       protocol: 'native',
       thought,
+      reasoningItems: raw.reasoningItems,
       content: cleaned || undefined,
       toolCalls,
     };
@@ -241,6 +242,7 @@ export function parseModelOutput(raw: RawLLMResponse): ParsedModelOutput {
   return {
     kind: 'final_answer',
     thought,
+    reasoningItems: raw.reasoningItems,
     answer: reactFinal.answer,
   };
 }

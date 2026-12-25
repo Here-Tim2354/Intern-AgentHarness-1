@@ -31,6 +31,8 @@ export interface AssistantMessage {
   role: 'assistant';
   content: string | null;
   thought?: string;
+  /** Responses API 返回的原始 reasoning 项（含 encrypted_content），供多步工具调用原样回传 */
+  reasoningItems?: unknown[];
   toolCalls?: ToolCall[];
   protocol?: ToolCallProtocol;
   steered?: boolean;

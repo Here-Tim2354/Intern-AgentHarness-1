@@ -54,6 +54,8 @@ export interface BeforeLLMRequestHookContext extends BaseHookContext {
 
 export interface BeforeLLMRequestHookResult {
   messages?: Message[];
+  /** 可选：将压缩后的干净消息写回循环 working 历史，避免长会话后续每步重复触发压缩 */
+  commitWorkingMessages?: Message[];
   injections?: ContextInjection[];
 }
 
