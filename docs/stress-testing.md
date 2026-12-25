@@ -1,6 +1,6 @@
 # 压力测试与长时浸泡工程设计
 
-本文档说明系统的压力测试体系、不变量核验器、混沌故障注入与多小时浸泡运行方式，覆盖系统健壮性、生命周期安全性和真实模型长程工程三个维度。
+本文档说明系统的压力测试体系，包含不变量核验器与混沌注入组件，同时给出多小时浸泡运行方式，覆盖系统健壮性、生命周期安全性和真实模型长程工程三个维度。
 
 源码位置：`src/simulation/invariants.ts`、`src/simulation/chaos.ts`、`src/simulation/soak.ts`、`tests/stress-soak.test.ts`、`tests/live/stress-live.test.ts`、`tests/live/hard-engineering-live.test.ts`
 
@@ -8,9 +8,9 @@
 
 | 压测维度 | 验证重点 | 对应实现 |
 | --- | --- | --- |
-| 系统健壮性 | 上游 503 故障回滚后可恢复、混沌 Hook 异常隔离、超长对话自动压缩写回防膨胀、SQLite WAL 体积受控、摘要缓存 LRU 防内存泄漏 | `ChaosLLMClient`、`createFlakyChaosHook`、`createAutoCompactionHook`、`SqliteMemoryStore.checkpoint()` |
-| 生命周期安全性 | 运行中并发重入 `chat` / `closeSession` / `deleteSession` / `compactSession` 全部阻断、已关闭会话与待办只读冻结、删除会话零孤儿 `TodoBucket` 与零残留 `.jsonl`、多用户多项目记忆严格隔离 | `verifyRuntimeHealth`、`verifyMessageProtocol`、`tests/stress-soak.test.ts` |
-| 真实模型长程工程 | 支持按小时运行的四轨道浸泡引擎、中途优雅关闭与磁盘重启恢复、持续内存与磁盘遥测采样、硬 Token 预算熔断、每轮节流以及 `SIGINT` 优雅停机 | `runSoakTest`、`pnpm soak`、`tests/live/stress-live.test.ts` |
+| 系统健壮性 | 上游 503 故障回滚后恢复与混沌 Hook 异常隔离，同时核查自动压缩写回防膨胀、SQLite WAL 体积受控和摘要缓存 LRU 上限 | `ChaosLLMClient`、`createFlakyChaosHook`、`createAutoCompactionHook`、`SqliteMemoryStore.checkpoint()` |
+| 生命周期安全性 | 运行中并发重入 `chat` / `closeSession` / `deleteSession` / `compactSession` 全部阻断，已关闭会话与待办只读冻结，删档零孤儿分桶与 `.jsonl` 残留，多用户多项目严格隔离 | `verifyRuntimeHealth`、`verifyMessageProtocol`、`tests/stress-soak.test.ts` |
+| 真实模型长程工程 | 按小时运行的四轨道浸泡引擎与磁盘重启恢复，配合持续内存磁盘遥测和硬 Token 预算熔断，支持每轮节流以及 `SIGINT` 优雅停机 | `runSoakTest`、`pnpm soak`、`tests/live/stress-live.test.ts`、`tests/live/hard-engineering-live.test.ts` |
 
 ## 二、长时浸泡四轨道架构
 
@@ -40,22 +40,22 @@ flowchart TB
     NEXT -- 否 --> REPORT["输出 SoakTestReport 与遥测文件路径"]
 ```
 
-## 三、压测前置发现并修复的长跑隐患
+## 三、长时运行保护机制
 
-在把系统推向多小时运行前，针对长程内存、协议、并发边界和整理循环修复了五处核心隐患：
+为支撑数小时持续运行，系统在内存边界、协议一致性和后台循环控制上具备五项保护机制：
 
-1. **自动压缩结果写回工作历史**：`BeforeLLMRequestHookResult` 新增 `commitWorkingMessages`，`runCoreLoop` 收到后同步替换工作数组并标记 `historyReplaced`，`SessionManager.finishRun` 据此向 `.jsonl` 写入 `messages_replaced`。超长会话由此保持有界窗口，避免越过阈值后每轮重复触发压缩。
-2. **摘要缓存 LRU 上限**：`createAutoCompactionHook` 为内部 `cachedSummaries` 增加 `maxCachedSessions`（默认 500），防止多小时创建销毁大量会话导致内存持续增长。
-3. **SQLite WAL 定期收缩**：`SqliteMemoryStore` 新增 `checkpoint()` 执行 `PRAGMA wal_checkpoint(TRUNCATE)`，并在 `close()` 与周期性 Dream 整理后自动收缩 WAL 文件。
-4. **首步 Steering 抢占基线前置**：`runCoreLoop` 在 `runAgentStart` 之前即记录 `turnSteerBaseline`，消除 `submit()` 返回到首步 LLM 请求之间的微任务抢占盲区。
-5. **记忆整理循环步数预算感知**：`runMemoryDreamLoop` 在首轮指令中明确告知 `maxSteps` 上限并引导并行批量读写，解决复杂项目作用域下整理循环步数耗尽未收尾的问题。
+1. **自动压缩结果写回工作历史**：`BeforeLLMRequestHookResult` 支持 `commitWorkingMessages`，`runCoreLoop` 收到后同步替换工作数组并标记 `historyReplaced`，`SessionManager.finishRun` 据此向 `.jsonl` 写入 `messages_replaced`。超长会话由此保持有界窗口，避免越过阈值后每轮重复压缩。
+2. **摘要缓存 LRU 上限**：`createAutoCompactionHook` 为内部 `cachedSummaries` 设置 `maxCachedSessions`（默认 500），控制多小时大量会话轮转时的内存占用。
+3. **SQLite WAL 定期收缩**：`SqliteMemoryStore` 提供 `checkpoint()` 执行 `PRAGMA wal_checkpoint(TRUNCATE)`，在 `close()` 与周期性 Dream 整理后自动收缩 WAL 文件。
+4. **首步 Steering 抢占基线前置**：`runCoreLoop` 在 `runAgentStart` 之前即锁定 `turnSteerBaseline`，覆盖 `submit()` 返回到首步 LLM 请求之间的微任务窗口。
+5. **记忆整理循环步数预算感知**：`runMemoryDreamLoop` 在首轮指令中明确告知 `maxSteps` 上限并引导并行批量读写，确保整理循环在步数预算内收尾总结。
 
 ## 四、不变量核验与混沌注入
 
 ### 1. 不变量核验器（`src/simulation/invariants.ts`）
 
 - `verifyMessageProtocol(sessionId, messages)`：检查首条必为静态 `system` 消息，检查原生 `assistant(toolCalls)` 与紧随的 `role = 'tool'` 严格 1-to-1 配对，检查零孤立 `tool` 消息，同时确认持久化历史中未混入临时的 `[简要长期记忆]` 注入块。
-- `verifyRuntimeHealth(runtime, { sessionsDir, expectNoRunning })`：联合核查 `TodoStore` 1-to-1 一致性、每个活跃会话的消息协议、排空后零滞留 `running` 会话，以及磁盘 `sessionsDir/*.jsonl` 文件与内存会话集合完全一致。
+- `verifyRuntimeHealth(runtime, { sessionsDir, expectNoRunning })`：联合核查 `TodoStore` 1-to-1 一致性与所有活跃会话的消息协议，确认排空后无滞留 `running` 会话，并校验磁盘 `sessionsDir/*.jsonl` 文件与内存会话集合完全一致。
 
 ### 2. 混沌注入与硬预算熔断（`src/simulation/chaos.ts`）
 
@@ -68,7 +68,7 @@ flowchart TB
 # 1. 运行离线单测与压力测试套件（包含 tests/stress-soak.test.ts）
 pnpm test
 
-# 2. 运行真实模型集成测试与真实模型并发/浸泡压测（Responses API）
+# 2. 运行真实模型集成、并发压测与高难度工程开发测试（14 题，Responses API）
 pnpm test:live
 
 # 3. 运行离线高速浸泡压测（10 分钟，4 并发，中途 2 次磁盘重启恢复）
@@ -84,8 +84,8 @@ pnpm soak -- --mode live --duration 4h --concurrency 2 --restarts 3 --turn-delay
 
 | 压测项 | 模式与规模 | 关键实测指标 |
 | --- | --- | --- |
-| 离线全量回归（`pnpm check`） | 14 个测试文件 / 74 条用例（含 32 并发轰炸、24 轮滚动压缩、混沌回滚与多纪元浸泡） | 全部通过，0 协议异常，0 孤儿文件，0 跨用户泄漏 |
-| 离线 CLI 浸泡冒烟（`pnpm soak`） | `sim` 模式 3 秒、4 并发、1 次磁盘重启 | 创建 120 / 销毁 119 会话，拦截 714 次非法操作，完成 171 轮对话，锚点回忆 PASS，堆净增 +4.62 MB |
+| 离线全量回归（`pnpm check`） | 14 个测试文件 / 74 条用例（含 32 并发轰炸与 24 轮滚动压缩，外加混沌回滚和多纪元浸泡） | 全部通过，0 协议异常，0 孤儿文件，0 跨用户泄漏 |
+| 离线 CLI 浸泡冒烟（`pnpm soak`） | `sim` 模式 3 秒（4 并发、中途 1 次磁盘重启） | 创建 120 / 销毁 119 会话，拦截 714 次非法操作，完成 171 轮对话，锚点回忆 PASS，堆净增 +4.62 MB |
 | 真实模型集成与抗压（`pnpm test:live`） | `deepseek-flash`（`high` 思考，Responses API）12 条用例，含 12KB 日志截断 + 503 自纠重试、双纪元浸泡与多轮项目演进跨重启验收 | 12 / 12 全部通过，100% 命中 Responses API，跨压缩、双次 Steering 与磁盘重启后目标准确召回 |
 | 真实模型算子优化（`hard-engineering-live` #1） | 隔离工作区优化 `256×256` GEMM 与数值稳定 Softmax，只读防作弊 `bench.mjs` 独立复跑 | 两次独立实跑均通过，实测加速 **3.32x–4.61x**（`21.38ms -> 6.44ms` / `33.35ms -> 7.24ms`），最大误差 `<= 2.22e-15`，极端 logits 零溢出 |
-| 真实模型工程开发（`hard-engineering-live` #2） | 从零实现并发 DAG 调度器（环检测、并发信号量、重试、失败隔离、AbortSignal）并中途 Steering 强插优先级调度需求 | 阶段 1（7/7）与 Steering 变更后阶段 2（8/8）全部通过宿主侧独立 `node --test` 验真，不变量全绿 |
+| 真实模型工程开发（`hard-engineering-live` #2） | 从零实现并发 DAG 调度器（支持环检测与并发信号量，以及失败重试、局部隔离和 AbortSignal），中途 Steering 强插优先级调度需求 | 阶段 1（7/7）与 Steering 变更后阶段 2（8/8）全部通过宿主侧独立 `node --test` 验真，不变量全绿 |

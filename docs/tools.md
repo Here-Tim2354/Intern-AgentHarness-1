@@ -2,7 +2,7 @@
 
 本文档说明工具的接口契约、注册校验流程及新增规范。同时给出有状态工具 `todo` 的会话绑定，以及 `weather` 的真实天气查询接口设计。
 
-源码位置：`src/types/tool.ts`、`src/tools/registry.ts`、`src/tools/validator.ts`、`src/tools/todo.ts`、`src/tools/calculator.ts`、`src/tools/weather.ts`、`src/tools/index.ts`
+源码位置：`src/types/tool.ts`、`src/tools/registry.ts`、`src/tools/validator.ts`、`src/tools/todo.ts`、`src/tools/calculator.ts`、`src/tools/weather.ts`、`src/tools/memory.ts`、`src/tools/index.ts`
 
 ## 一、工具全生命周期流程
 
@@ -79,7 +79,7 @@ export interface ToolResult {
 }
 ```
 
-`ToolDefinition` 保留 `name`、`description`、`parameters` 三个元数据字段，由 `src/llm/client.ts` 转换为 OpenAI SDK 的 `ChatCompletionTool`。
+`ToolDefinition` 保留 `name`、`description`、`parameters` 三个元数据字段，由 `src/llm/client.ts` 优先转换为 OpenAI Responses API 的 `FunctionTool`，并在自动降级时转换为 `ChatCompletionTool`。
 
 ## 三、注册、校验与执行机制
 
@@ -139,7 +139,7 @@ export class ToolRegistry {
 
 源码位置：`src/tools/todo.ts`、`src/runtime/agent-runtime.ts`
 
-默认一个会话严格对应一个 `TodoStore` 分桶（`TodoBucket`）。`TodoStore` 通过 `createTodoSessionResource(store)` 适配为标准的 `SessionResourceLifecycle`，交给 `AgentRuntime` 在会话创建、冻结、销毁和核查时统一驱动（详见 [runtime.md](runtime.md)）。
+默认一个会话严格对应一个 `TodoStore` 分桶（`TodoBucket`）。`TodoStore` 通过 `createTodoSessionResource(store)` 适配为标准的 `SessionResourceLifecycle`，在会话建档与冻结、销毁和一致性核查等环节统一由 `AgentRuntime` 驱动（详见 [runtime.md](runtime.md)）。
 
 ```mermaid
 stateDiagram-v2
@@ -263,6 +263,5 @@ export interface WeatherProvider {
 
 ## 八、后续增强项
 
-1. **输出长度截断**：已在 `src/hooks/builtin.ts` 提供 `createToolOutputTruncationHook`，挂载在 `after_tool_call` 自动截断超长输出。
-2. **统一工具级超时**：`ToolExecutionContext` 已透传 `signal?: AbortSignal`，后续可为 `Tool` 增加可选 `timeoutMs` 由 `ToolRegistry` 统一派生超时信号。
-3. **读写并发策略**：为只读工具增加标记，同轮出现多个只读调用时并发执行，写操作保持串行。
+1. **统一工具级超时**：`ToolExecutionContext` 已透传 `signal?: AbortSignal`，后续可为 `Tool` 增加可选 `timeoutMs` 由 `ToolRegistry` 统一派生超时信号。
+2. **读写并发策略**：为只读工具增加标记，同轮出现多个只读调用时并发执行，写操作保持串行。

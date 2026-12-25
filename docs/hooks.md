@@ -36,7 +36,7 @@ flowchart TD
 | --- | --- | --- |
 | `agent_start` | 整个循环开始前 | 纯观测与初始化 |
 | `turn_start` | 每轮开始、合并待投递消息前 | `appendMessages` 附加消息 |
-| `before_llm_request` | 每次调用 `llm.chat` 前 | 替换本次 `messages` 或提供 `ContextInjection[]` |
+| `before_llm_request` | 每次调用 `llm.chat` 前 | 替换本次 `messages`、通过 `commitWorkingMessages` 写回工作历史，或提供 `ContextInjection[]` |
 | `after_llm_response` | 模型响应解析后 | 替换或修正 `parsed` 结果 |
 | `before_tool_call` | 单个工具执行前 | `block` 阻断调用，或改写 `arguments` |
 | `after_tool_call` | 单个工具执行后 | 替换或截断 `ToolResult` |
@@ -75,5 +75,5 @@ export interface AgentHook {
 | `createPromptInjectionHook` | `before_llm_request` | 按显式 `placement` 动态注入提示词或记忆文本 |
 | `createToolOutputTruncationHook` | `after_tool_call` | 按字符上限截断超长工具输出并附加省略字数提示 |
 | `createToolBlockHook` | `before_tool_call` | 按工具名拦截受限调用并返回清晰拒绝原因 |
-| `createAutoCompactionHook` | `before_llm_request` | 检测上下文字符超阈值，调度独立 `runCompactionLoop` 并缓存摘要（详见 [compaction.md](compaction.md)） |
+| `createAutoCompactionHook` | `before_llm_request` | 检测上下文字符超阈值，调度独立 `runCompactionLoop` 并通过 `commitWorkingMessages` 写回工作历史，同时以 `maxCachedSessions`（默认 500）LRU 上限缓存摘要（详见 [compaction.md](compaction.md)） |
 | `createMemoryIndexHook` | `before_llm_request` | 默认开启：向 `after_system` 随系统提示词注入活跃记忆简要摘要，严格不超过 4000 字且不污染历史（详见 [memory.md](memory.md)） |

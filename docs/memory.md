@@ -32,12 +32,12 @@ flowchart TB
 每条记忆同时带有 `userId` 和预留的 `projectPath` 两个作用域维度：
 
 1. **按用户隔离**：`userId` 由 `AgentRuntime` 从当前会话注入，工具参数 Schema 禁止模型自填，不同用户完全隔离。
-2. **预留项目地址**：`projectPath` 为空时代表用户全局记忆（个人偏好与通用习惯），有值时代表特定项目目录的局部记忆（如构建命令与仓库约定）。会话层、核心循环、Hook 和工具上下文已全部贯通 `projectPath`，便于后续接入多工作区 TUI。
+2. **预留项目地址**：`projectPath` 为空时代表用户全局记忆（个人偏好与通用习惯），有值时代表特定项目目录的局部记忆（如构建命令与仓库约定）。从会话层到核心循环，再到 Hook 与工具上下文均已贯通 `projectPath`，便于后续接入多工作区 TUI。
 3. **默认检索范围**：`memory` 工具默认联合查询「当前项目 + 全局」记忆，并硬拦截跨其他项目的读写请求。
 
 ## 二、SQLite 存储与数据结构
 
-存储层采用 Node 内置 `node:sqlite`（`DatabaseSync`，要求 Node `>= 22.5.0`），无需第三方 C++ 原生编译，支持 `:memory:` 内存测试和本地 `.sqlite` 文件持久化（开启 WAL 模式）。
+存储层采用 Node 内置 `node:sqlite`（`DatabaseSync`，要求 Node `>= 22.5.0`），无需第三方 C++ 原生编译，支持 `:memory:` 内存测试和本地 `.sqlite` 文件持久化（开启 WAL 模式，关闭或周期整理时通过 `checkpoint()` 收缩 WAL 文件）。
 
 库内维护两张表：
 
@@ -53,7 +53,7 @@ flowchart TB
 | `title` / `content` / `tags` | 一句话精简标题、完整正文与主题标签 |
 | `importance` / `pinned` | 重要度（1 到 5）与置顶开关。置顶条目不参与自动过期与容量驱逐 |
 | `status` | `active` 正常参与检索。`superseded` 已被更新的事实替代。`archived` 已归档，不参与默认检索 |
-| `createdAt` / `updatedAt` / `lastAccessedAt` / `accessCount` | 创建、更新、最近命中时间与访问次数 |
+| `createdAt` / `updatedAt` / `lastAccessedAt` / `accessCount` | 创建与更新时间，以及最近命中时间和累计访问次数 |
 | `expiresAt` | 过期时间，主要用于 `episodic` 记忆自动淘汰 |
 | `supersededBy` / `mergedFrom` | 事实替代链与合并来源，保留审计轨迹 |
 
@@ -86,7 +86,7 @@ flowchart TB
 
 ## 五、记忆整理循环与双触发调度
 
-`runMemoryDreamLoop` 位于 `src/loops/memory-dream.ts`，作为第三个独立 AgentLoop 运行（`loopName = 'memory_dream'`），拥有独立提示词 `MEMORY_DREAM_SYSTEM_PROMPT`、独立步数上限（默认 8 步）和超时控制。
+`runMemoryDreamLoop` 位于 `src/loops/memory-dream.ts`，作为第三个独立 AgentLoop 运行（`loopName = 'memory_dream'`），拥有独立提示词 `MEMORY_DREAM_SYSTEM_PROMPT`、独立步数上限（默认 8 步，首轮指令明确告知可用步数以引导并行批量读写）和超时控制。
 
 ```mermaid
 flowchart TD

@@ -43,7 +43,7 @@ flowchart TD
 
 ## 二、CST-Pilot 风格强打断 Steering
 
-参照 `cst-pilot` 的 `SteeringPreemptSignal` 设计，单会话队列维护单调递增的 `steeringEpoch`。每轮开始记录 `turnSteerBaseline`，仅响应本轮开始后新到达的转向指令。
+参照 `cst-pilot` 的 `SteeringPreemptSignal` 设计，单会话队列维护单调递增的 `steeringEpoch`。循环在 `runAgentStart` 之前即锁定 `turnSteerBaseline`，并在每次消费 Steering 或 Follow-up 队列时刷新基线，确保只响应此后新到达的转向指令，同时覆盖首步请求前的微任务窗口。
 
 1. **抢占点 A（LLM 请求进行中）**：`raceWithPreempt` 将外部取消信号与抢占等待器合并为当前步的 `AbortController`。新 Steering 入队后立刻中止底层 HTTP 请求，写入带 `steered: true` 的助手标记，不保留残缺工具调用，随后立刻消费 Steering 队列开始新回合。
 2. **抢占点 B（多工具顺序执行期间）**：正在运行的工具收到 `AbortSignal` 立即取消。同一批次里尚未执行的后续工具全部跳过，并逐条补写合法的 `role: 'tool'` 跳过结果，保持 OpenAI 协议 1-to-1 配对完整。

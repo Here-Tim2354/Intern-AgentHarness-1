@@ -9,10 +9,10 @@
 ```mermaid
 flowchart TB
     subgraph Entry["入口与可视化层"]
-        CLI["src/cli.ts (Commander CLI 入口)"]
+        CLI["src/cli.ts (Commander CLI: dev / sim / soak)"]
         TUI["src/tui/ (Ink 5 标签实时 TUI 页面)"]
-        SIM["src/simulation/ (离线大规模并发模拟压测)"]
-        TEST["tests/*.test.ts(x) (离线确定性测试)"]
+        SIM["src/simulation/ (离线模拟与多小时浸泡压测)"]
+        TEST["tests/ (74 条离线单测 + 14 条真模型测试)"]
     end
 
     subgraph Runtime["顶层宿主层 (src/runtime/)"]
@@ -24,6 +24,7 @@ flowchart TB
     subgraph Session["纯会话状态层 (src/session/)"]
         SM["manager.ts (SessionManager 纯容器与状态机)"]
         Q["queue.ts (SessionInputQueue 排队与抢占信号)"]
+        TS["transcript-store.ts (JSONL 落盘与检索恢复)"]
     end
 
     subgraph Loops["独立 AgentLoop 层 (src/loops/)"]
@@ -38,7 +39,7 @@ flowchart TB
     end
 
     subgraph Model["模型协议与解析层 (src/llm/)"]
-        CLIENT["client.ts (OpenAIAdapter + AbortSignal)"]
+        CLIENT["client.ts (OpenAIAdapter: Responses API 优先)"]
         PARSER["parser.ts (parseModelOutput)"]
     end
 
@@ -62,6 +63,7 @@ flowchart TB
     RT --> REG
     RT --> HR
     SM --> Q
+    SM --> TS
     CORE --> Q
     CORE --> HR
     HR --> HB
@@ -83,22 +85,22 @@ flowchart TB
 
 | 层级 | 源码路径 | 核心职责 | 专题文档 |
 | --- | --- | --- | --- |
-| 类型契约 | `src/types/`（10 个领域子模块） | 按领域拆分消息与工具、Hook 与 Loop，以及会话、Runtime、记忆和日志接口契约 | 本文档 |
+| 类型契约 | `src/types/`（10 个领域子模块） | 按领域拆分消息与工具、Hook 与 Loop，外加会话和 Runtime、记忆和日志接口契约 | 本文档 |
 | 顶层宿主层 | `src/runtime/`（`agent-runtime.ts`、`trace-hub.ts`、`defaults.ts`） | 装配全局依赖并联动会话资源，同时负责多订阅 Trace 分发以及三类 AgentLoop 调度 | [runtime.md](runtime.md) |
-| 纯会话状态层 | `src/session/`（`manager.ts`、`queue.ts`、`id.ts`、`transcript-store.ts`） | 管理多窗口纯数据、预留 `projectPath`、状态机流转、JSONL 落盘检索与 Steering / Follow-up 队列 | [session.md](session.md) |
+| 纯会话状态层 | `src/session/`（`manager.ts`、`queue.ts`、`id.ts`、`transcript-store.ts`） | 管理多窗口纯数据与 `projectPath` 作用域，驱动状态机流转、JSONL 落盘检索与 Steering / Follow-up 队列 | [session.md](session.md) |
 | 核心循环 | `src/loops/core-loop.ts`、`src/loops/prompts.ts` | 执行无状态 ReAct 双层循环、暴露 8 个时机与强打断抢占 | [core-loop.md](core-loop.md) |
 | 上下文压缩循环 | `src/loops/compaction.ts` | 独立生命周期的滚动摘要压缩，保护 Turn 边界并支持规则降级 | [compaction.md](compaction.md) |
-| 记忆系统与整理循环 | `src/memory/`、`src/tools/memory.ts`、`src/loops/memory-dream.ts` | 基于 `node:sqlite` 的跨会话记忆、两层遗忘机制、工具渐进召回，以及定时与 `/dream` 独立整理循环 | [memory.md](memory.md) |
+| 记忆系统与整理循环 | `src/memory/`、`src/tools/memory.ts`、`src/loops/memory-dream.ts` | 基于 `node:sqlite` 的跨会话记忆与两层遗忘机制，提供工具渐进召回，以及定时和 `/dream` 独立整理循环 | [memory.md](memory.md) |
 | 纯代码 Hook 层 | `src/hooks/`（`runner.ts`、`builtin.ts`、`compaction-hook.ts`、`memory-hook.ts`） | 按明确时机与放置位置执行确定性拦截和截断，同时处理压缩触发与默认简要记忆注入 | [hooks.md](hooks.md) |
-| 模型协议与解析层 | `src/llm/client.ts`、`src/llm/parser.ts` | 优先使用 OpenAI Responses API 并支持不支持时自动降级 Chat Completions，透传 `AbortSignal` 并统一提取思考与工具调用 | [core-loop.md](core-loop.md) |
-| 工具层 | `src/tools/`（`registry.ts`、`validator.ts`、`todo.ts`、`calculator.ts`、`weather.ts`、`memory.ts`） | 负责工具注册与 Schema 校验，提供 `todo` 资源适配器、算术计算、真实天气接口与记忆工具 | [tools.md](tools.md) |
+| 模型协议与解析层 | `src/llm/client.ts`、`src/llm/parser.ts` | 优先使用 OpenAI Responses API 并在不支持时自动降级 Chat Completions，透传 `AbortSignal` 并统一提取思考与工具调用 | [core-loop.md](core-loop.md) |
+| 工具层 | `src/tools/`（`registry.ts`、`validator.ts`、`todo.ts`、`calculator.ts`、`weather.ts`、`memory.ts`） | 负责工具注册与 Schema 校验，提供 `todo` 资源适配与算术计算，同时接入真实天气接口和记忆工具 | [tools.md](tools.md) |
 | 观测与日志层 | `src/trace/`、`src/runtime/trace-hub.ts`、`src/logging/` | 按 `loopName` 区分各循环 Trace，并通过 `StructuredLogger` 分级写入内存缓冲与 JSONL 文件 | [logging-and-cli.md](logging-and-cli.md) |
 | 终端界面与压测层 | `src/tui/`、`src/simulation/`、`src/cli.ts` | 提供基于 Ink 与 Commander 的 5 标签实时 TUI 页面、零 API Key 并发压测，以及面向多小时运行的混沌浸泡压测引擎 | [logging-and-cli.md](logging-and-cli.md)、[stress-testing.md](stress-testing.md) |
 
 ## 三、整体设计原则
 
 1. **顶层宿主与会话容器解耦**：`AgentRuntime` 负责装配依赖、调度循环和联动资源。`SessionManager` 只管会话纯数据与状态机，不感知 `LLMClient`、工具和 Hook。
-2. **AgentLoop 与状态容器解耦**：所有独立 AgentLoop（核心对话、上下文压缩、记忆整理）统一放在 `src/loops/` 中作为无状态函数，只接收副本与显式依赖。
+2. **AgentLoop 与状态容器解耦**：三类独立 AgentLoop（核心对话、上下文压缩和记忆整理）统一放在 `src/loops/` 中作为无状态函数，只接收副本与显式依赖。
 3. **AgentLoop 与纯代码 Hook 解耦**：自主模型循环放在 `src/loops/`，确定性纯代码拦截、截断和上下文注入放在 `src/hooks/`，通过 8 个明确时机交互。
 4. **运行期强打断与排队并存**：空闲直接运行，运行中支持 CST-Pilot 风格的强打断 Steering 与顺序衔接的 Follow-up 排队，两种路径都保持消息协议闭合。
 5. **受控身份按三级作用域隔离**：Runtime 每次调度统一注入 `sessionId`、`userId` 与预留的 `projectPath`。会话资源按 `sessionId` 严格 1-to-1 隔离，跨会话记忆按 `(userId, projectPath)` 隔离并支持全局共享。
@@ -106,8 +108,8 @@ flowchart TB
 
 ## 四、代码阅读顺序
 
-1. `src/types/index.ts` 与各子文件：通读消息、工具、Hook 时机、Loop、会话、Runtime 与记忆类型定义。
-2. [runtime.md](runtime.md) + `src/runtime/`：理清顶层宿主装配、资源生命周期联动、身份注入与多订阅 Trace 分发。
+1. `src/types/index.ts` 与各子文件：通读消息与工具、Hook 时机与 Loop，以及会话、Runtime 和记忆接口定义。
+2. [runtime.md](runtime.md) + `src/runtime/`：理清顶层宿主装配和资源生命周期联动，以及身份注入与多订阅 Trace 分发。
 3. [session.md](session.md) + `src/session/`：理清纯会话容器、状态机流转与 Steering/Follow-up 队列。
 4. [core-loop.md](core-loop.md) + `src/loops/core-loop.ts` + `src/llm/`：理清核心循环、双抢占点与输出解析。
 5. [hooks.md](hooks.md) + `src/hooks/`：理清 8 个时机、4 种上下文放置位置与内置纯代码 Hook。
