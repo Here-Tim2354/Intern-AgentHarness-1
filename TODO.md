@@ -6,15 +6,15 @@
 - **交互入口**：当前已提供多 Session 切换 CLI，是否需要额外补一层 HTTP 接口？
 - **工具扩展**：当前内置 `todo`、`calculator`、`weather`（Open-Meteo 真实查询）与 `memory`，是否再补 `search`（mock）和 `read_docs`（读取本地文档）？
 
-### 2. 架构设计题选题（5 选 5，每模块选 1 题）
+### 2. 架构设计题选题（5 选 5，每模块选 1 题，已定稿见 [docs/architecture-qa.md](docs/architecture-qa.md)）
 
-| 模块 | 候选 A | 候选 B | 待定选择 |
+| 模块 | 候选 A | 候选 B | 定稿选择 |
 | --- | --- | --- | --- |
-| 模块一 Context / Performance | 首轮长窗口/多模态首字延迟压到 2s | 200 轮长对话上下文压缩与流畅衔接 | 待定 |
-| 模块二 Memory | 熟悉半个月后追问历史问题的召回策略 | Agent Memory 经典框架、趋势与头部实践 | 待定 |
-| 模块三 Task | 长程任务防忘目标方案对比 | 每天早 9 点复盘昨日聊天的任务设计 | 待定 |
-| 模块四 Tool / Session Runtime | 异步工具执行与完成通知设计 | Session `busy` 时新消息与异步结果并发处理 | 待定 |
-| 模块五 Runtime 架构对比 | Claude Code 工具输出 vs OpenAI-compatible Function Calling | OpenHands 状态机优缺点与改进设计 | 待定 |
+| 模块一 Context / Performance | 首轮长窗口/多模态首字延迟压到 2s | 200 轮长对话上下文压缩与流畅衔接 | 选 B（200 轮长对话压缩） |
+| 模块二 Memory | 熟悉半个月后追问历史问题的召回策略 | Agent Memory 经典框架、趋势与头部实践 | 选 A（半个月历史召回） |
+| 模块三 Task | 长程任务防忘目标方案对比 | 每天早 9 点复盘昨日聊天的任务设计 | 选 A（长程防忘目标对比） |
+| 模块四 Tool / Session Runtime | 异步工具执行与完成通知设计 | Session `busy` 时新消息与异步结果并发处理 | 选 B（`busy` 并发事件处理） |
+| 模块五 Runtime 架构对比 | Claude Code 工具输出 vs OpenAI-compatible Function Calling | OpenHands 状态机优缺点与改进设计 | 选 A（工具输出协议对比） |
 
 ---
 
@@ -37,7 +37,7 @@
 - [x] 实现顶层宿主 `AgentRuntime`、`TraceHub` 多订阅分发与 `createDefaultRuntime`（支持 `SessionResourceLifecycle` 联动与回滚、自动注入 `userId`/`sessionId`）
 - [x] 升级 CLI 交互入口接入 `createDefaultRuntime`（基于 `ink` + `commander` 实现 5 标签实时 TUI 页面，支持 `--sim` 离线模式与 `pnpm sim` 并发压测）
 - [x] 编写 Runtime 与会话专题文档（`docs/runtime.md`、`docs/session.md`）
-- [ ] 按需补充 `search`（mock）与 `read_docs` 工具
+- [ ] （可选后续扩展）按需补充 `search`（mock）与 `read_docs` 工具
 
 ### 阶段 3：Context 管理、Memory 与可观测性
 - [x] 明确进入 Context 的信息边界（工具输出截断 Hook + 思考过程不回拼策略 + 4 种显式 `placement`）
@@ -61,9 +61,9 @@
 - [x] 编写并实跑 14 条真实模型集成、压测与高难度工程用例（`pnpm test:live`，基于 `deepseek-flash` high 与 Responses API 覆盖链式工具、双窗口隔离、计算、SQLite 记忆与 supersede、JSONL 重启检索、真实压缩、Dream 整理、在途 Steering、多纪元浸泡、12KB 截断自纠、多轮项目重启验收、256×256 GEMM+Softmax 算子优化与并发 DAG 调度器工程开发）
 
 ### 阶段 5：文档、架构题与提交自检
-- [ ] 讨论并定稿 5 道架构设计题文档
+- [x] 讨论并定稿 5 道架构设计题文档（[docs/architecture-qa.md](docs/architecture-qa.md)）
 - [x] 编写 `README.md`（运行方式、系统设计、Memory 召回时机与放置方式说明）
-- [x] 按 `timdocize` 与去 AI 味规范统一整理 `docs/` 全部 10 篇专题文档
-- [ ] 整理 AI Prompt 与问题解决记录文档
-- [ ] 全仓扫描确认零 API Key 与密钥泄漏
-- [ ] 验证全新环境一键安装与测试全通过，推送 GitHub 并核对提交内容
+- [x] 按 `timdocize` 与去 AI 味规范统一整理 `docs/` 专题文档
+- [x] 整理 AI Prompt 与问题解决记录文档（[docs/ai-prompt-log.md](docs/ai-prompt-log.md)）
+- [x] 全仓扫描确认零 API Key 与密钥泄漏（105 个仓库文件及完整 git 历史均 0 命中）
+- [x] 验证全新环境一键安装与测试全通过，推送 GitHub 并核对提交内容

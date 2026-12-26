@@ -139,3 +139,5 @@ flowchart TB
 | [docs/tools.md](docs/tools.md) | 工具契约和 Schema 校验，以及 `todo` 1-to-1 绑定与真实天气接口 |
 | [docs/logging-and-cli.md](docs/logging-and-cli.md) | 结构化日志、5 标签 Ink TUI 页面与完整 CLI 指令 |
 | [docs/stress-testing.md](docs/stress-testing.md) | 不变量核验和混沌注入，以及多小时浸泡引擎与实测基线 |
+| [docs/architecture-qa.md](docs/architecture-qa.md) | 5 个模块的架构设计题定稿与工程方案对比 |
+| [docs/ai-prompt-log.md](docs/ai-prompt-log.md) | 关键协作 Prompt 时间线与 7 条真实问题解决记录 |
