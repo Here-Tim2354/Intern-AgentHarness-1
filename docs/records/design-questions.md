@@ -18,7 +18,7 @@
 
 ### 1. 目标与约束
 
-200 轮对话常见痛点有三项。窗口体积随工具大输出线性膨胀、每次改写历史头都会击穿前缀缓存（Prompt Cache）、按字符硬截断容易劈断 `assistant(toolCalls)` 和 `role = 'tool'` 的配对导致接口报错。
+200 轮对话常见有三项问题。窗口体积随工具大输出线性膨胀、每次改写历史头会使前缀缓存（Prompt Cache）失效、按字符硬截断容易拆开 `assistant(toolCalls)` 和 `role = 'tool'` 的配对导致接口报错。
 
 ### 2. 分层处理流程
 
@@ -44,7 +44,7 @@ flowchart TB
 | 滚动摘要加近期原文 | 将旧轮折叠为固定结构摘要（用户目标、已确认事实、关键工具结果、未完成事项），并保留最近 `keepRecentTurns` 轮原话 | 兼顾长程连续性与近期指代准确度，防止刚说完的参数失真 |
 | 压缩写回防重复触发 | 通过 `commitWorkingMessages` 同步替换运行期工作数组，并向 `.jsonl` 写入 `messages_replaced` 事件 | 避免超过阈值后每一轮都重复触发压缩浪费 Token |
 | 前缀缓存友好 | `messages[0]` 静态系统提示词保持字节不变，动态记忆放在请求副本的 `after_system` 位置，仅在跨阈值时批量折叠旧轮 | 绝大多数正常轮次维持缓存前缀命中 |
-| 失败兜底 | 摘要模型超时或上游 5xx 时，切换为确定性规则摘要提取关键行 | 聊天主流程保持可用，不会因为后台压缩故障直接报错中断 |
+| 失败降级 | 摘要模型超时或上游 5xx 时，切换为确定性规则摘要提取关键行 | 聊天主流程保持可用，不会因为后台压缩故障直接报错中断 |
 
 ---
 
@@ -52,7 +52,7 @@ flowchart TB
 
 ### 1. 场景拆解
 
-用户与助手交流半个月后，历史信息分散在两处。第一处是跨会话提炼出的长期事实与偏好，第二处是散落在旧对话文件中的订单号、报错栈或原话细节。若把全量记录塞进每一轮 `system` 提示词，会同时带来高成本、上下文稀释和旧结论干扰新判断。
+用户与助手交流半个月后，历史信息分散在两处。第一处是跨会话提炼出的长期事实与偏好，第二处是散落在旧对话文件中的订单号、报错栈或原话细节。若把全量记录放入每一轮 `system` 提示词，会同时带来高成本、上下文稀释和旧结论干扰新判断。
 
 ### 2. 三层渐进召回架构
 
@@ -123,7 +123,7 @@ flowchart LR
 | 单会话互斥执行 | 同一 `sessionId` 同时只允许一个 `runCoreLoop` 持有运行权，运行中拒绝对该会话重入 `chat`、关闭和删除 | 避免两个循环并发写消息历史和 `TodoStore` |
 | 两处抢占点 | 在途 LLM 请求支持 `AbortSignal` 强打断（Steering）。工具批量执行途中发现 Steering 时停止后续未启动工具 | 避免用户纠偏后模型仍白跑完整条旧工具链 |
 | 协议闭合补齐 | 被强打断跳过或尚未完成的 `tool_call` 统一补写标准 `role = 'tool'` 占位结果 | 避免上游接口因缺少 `tool_result` 报 400 错误 |
-| 幂等键与纪元校验 | 异步工具事件携带 `callId` 与 `sessionEpoch`。若会话已重置或该 `callId` 已处理，事件仅记日志并丢弃 | 避免过期异步结果污染新一轮对话或触发重复动作 |
+| 防重复编号与轮次校验 | 异步工具事件携带唯一请求编号（幂等键）与 `sessionEpoch`。若会话已重置或该编号已处理，事件仅记日志并丢弃 | 避免过期异步结果污染新一轮对话或触发重复动作 |
 
 ---
 
@@ -136,7 +136,7 @@ flowchart LR
 | 消息组织形式 | `assistant.content` 为有序内容块数组，`thinking`、`text` 和 `tool_use` 块按生成顺序交错 | Chat Completions 把正文 `content`、扩展 `reasoning_content` 和扁平 `tool_calls` 数组拆成平级字段。Responses API 改用独立 `output` 项列表承载 `reasoning` 和 `function_call` |
 | 思考链回传规则 | 思考块带签名字段，多步工具链原样回传对应 `thinking` 块即可校验完整性 | 不同兼容厂商实现差异较大。DeepSeek 要求多步工具链回传 `assistant` 的 `reasoning_content`，部分网关会过滤未知扩展字段。Responses API 要求回传结构化 `reasoningItems` |
 | 工具结果绑定 | `user` 消息内嵌多个 `tool_result` 块，通过 `tool_use_id` 关联，并原生携带 `is_error` 布尔位 | Chat Completions 要求每个 `tool_call` 紧跟一条独立的 `role = 'tool'` 消息并用 `tool_call_id` 匹配，错误语义只能编码在文本或 JSON 内容中 |
-| 参数校验与流式拼接 | `input_json_delta` 流式下发 JSON 片段，支持 `strict` 或客户端 Schema 复核 | `arguments` 在 Chat Completions 中是 JSON 字符串，兼容端点偶尔出现坏 JSON、多余包裹或截断，需要 `parser` 兜底修复并做严格 JSON Schema 校验 |
+| 参数校验与流式拼接 | `input_json_delta` 流式下发 JSON 片段，支持 `strict` 或客户端 Schema 复核 | `arguments` 在 Chat Completions 中是 JSON 字符串，兼容端点偶尔出现坏 JSON、多余包裹或截断，需要 `parser` 做回退解析并执行严格 JSON Schema 校验 |
 | 前缀缓存控制 | 支持在系统提示词、工具定义或指定内容块显式挂载缓存断点 | 大多数兼容端点依赖自动前缀匹配，动态内容插在头部或改写历史都会影响命中率 |
 | 生态接入成本 | 协议字段规整，但强绑定 Anthropic 兼容层 | 行业覆盖面最广，国内 GLM、豆包和 DeepSeek 等网关均支持，但适配层需要处理大量方言差异 |
 
@@ -144,4 +144,4 @@ flowchart LR
 
 1. **统一内部消息模型**：业务循环只操作内部强类型 `Message`，隔离具体厂商字段。`thought` 仅用于观测，协议层按需保存并回传 `reasoningItems` 或 `reasoning_content`。
 2. **双协议优先级**：`OpenAIAdapter` 默认优先调用 Responses API（固定 `store: false`），在上游明确返回不支持 `/responses` 时自动降级到 Chat Completions，避免不同网关切换时修改业务代码。
-3. **参数校验兜底**：`parseModelOutput` 优先解析原生 `tool_calls`，兼容兜底文本调用格式，并在执行前统一经过 `validateToolArguments` 做 JSON Schema 校验，失败时把清晰错误回传给模型自纠。
+3. **参数校验回退**：`parseModelOutput` 优先解析原生 `tool_calls`，回退支持文本调用格式，并在执行前统一经过 `validateToolArguments` 做 JSON Schema 校验，失败时把清晰错误回传给模型自纠。

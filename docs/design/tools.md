@@ -161,7 +161,7 @@ stateDiagram-v2
 ### 校验与防越权规则
 
 1. **禁止隐式建桶与重复建桶**：未调用 `createForSession(sessionId)` 的会话访问待办直接抛错。重复对同一 `sessionId` 建桶同样拦截。
-2. **禁止模型参数跨会话越权**：`todo` 工具 Schema 不暴露 `sessionId` 且开启 `additionalProperties: false`，执行时仅信任受控的 `ToolExecutionContext.sessionId`。
+2. **阻止模型参数跨会话越权**：`todo` 工具 Schema 不暴露 `sessionId` 且开启 `additionalProperties: false`，执行时仅读取受控的 `ToolExecutionContext.sessionId`。
 3. **运行前检查与一致性校验**：`AgentRuntime` 每次运行前通过 `assertSessionReady` 核验对应分桶处于 `active`。`AgentRuntime.verifyConsistency()` 校验会话集合与 `TodoStore` 分桶集合是否严格 1-to-1 且状态一致（无缺桶、无孤儿数据）。
 
 ### `todo` 工具实现示例
@@ -260,8 +260,3 @@ export interface WeatherProvider {
 2. 若工具需要保存会话级状态，通过外部 Store 注入并实现 `SessionResourceLifecycle` 注册到 `AgentRuntime`，在 `execute` 内按 `context.sessionId` 强校验读写。若工具保存跨会话用户级状态（如记忆），按 `context.userId` 隔离。
 3. 若工具访问外部网络或服务，先抽离独立 Provider 接口（支持自定义超时与测试替身），再由工具工厂组装。
 4. 在初始化阶段通过 `runtime.registerTool(tool)` 注册，主循环与 OpenAI 工具声明会自动生效。
-
-## 八、后续增强项
-
-1. **统一工具级超时**：`ToolExecutionContext` 已透传 `signal?: AbortSignal`，后续可为 `Tool` 增加可选 `timeoutMs` 由 `ToolRegistry` 统一派生超时信号。
-2. **读写并发策略**：为只读工具增加标记，同轮出现多个只读调用时并发执行，写操作保持串行。

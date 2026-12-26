@@ -92,12 +92,12 @@ flowchart TB
 | 纯会话状态机 | `src/session/` | `SessionManager` 仅管理元数据、消息历史与状态流转。`SessionInputQueue` 承载强打断 Steering 与 Follow-up 排队。`FileSessionTranscriptStore` 按 `<dir>/<sessionId>.jsonl` 落盘并支持重启恢复 |
 | 三类独立循环 | `src/loops/` | 无状态函数设计：`runCoreLoop` 驱动双层 ReAct 与双抢占点，`runCompactionLoop` 保护 Turn 边界生成滚动摘要并支持规则降级，`runMemoryDreamLoop` 周期整理长期记忆 |
 | 纯代码 Hook | `src/hooks/` | 暴露 8 个生命周期时机与 4 种显式 `placement`，负责工具输出截断和阻断，同时提供自动压缩写回与简要记忆注入，单个 Hook 抛错隔离不影响主循环 |
-| 模型与工具层 | `src/llm/`、`src/tools/` | `OpenAIAdapter` 优先 Responses API 并自动透传 `reasoningItems`。`parseModelOutput` 优先原生 `tool_calls` 并兜底文本格式。工具层负责 Schema 校验，内置 `todo` 与 `calculator`，并接入 Open-Meteo 真实 `weather` 和 `memory` |
+| 模型与工具层 | `src/llm/`、`src/tools/` | `OpenAIAdapter` 优先 Responses API 并自动透传 `reasoningItems`。`parseModelOutput` 优先原生 `tool_calls` 并回退解析文本格式。工具层负责 Schema 校验，内置 `todo` 与 `calculator`，并接入 Open-Meteo 真实 `weather` 和 `memory` |
 | 日志与压测 | `src/logging/`、`src/tui/`、`src/simulation/` | 四级结构化日志与多槽落盘、5 标签实时 Ink TUI，以及支持混沌故障注入、不变量全检与磁盘重启演练的长时浸泡引擎 |
 
 ### Context 信息边界与压缩策略
 
-1. **进入 Context 的内容**：用户输入与助手回复，加上工具调用及截断后的工具结果（默认单条上限 4000 字符，防止大日志撑爆窗口），以及按需召回的记忆片段。
+1. **进入 Context 的内容**：用户输入与助手回复，加上工具调用及截断后的工具结果（默认单条上限 4000 字符，防止大日志占满窗口），以及按需召回的记忆片段。
 2. **思考过程隔离**：模型返回的 `reasoning_content`、`reasoning` 与 `<think>` 统一收入内部 `thought` 与 Trace 用于观测，不拼接回后续请求的 `content`。在 Responses API 多步工具调用链中，按协议原样回传结构化 `reasoningItems` 以保证推理连贯。
 3. **上下文滚动压缩**：超过 `maxContextChars` 阈值时由 `createAutoCompactionHook` 触发独立 `runCompactionLoop`，只在完整用户 Turn 边界切分（保持 `assistant(toolCalls)` 与 `role = 'tool'` 完整配对），将旧轮折叠为结构化摘要后通过 `commitWorkingMessages` 写回工作历史与 `.jsonl`，模型异常时自动降级为确定性规则摘要。
 
@@ -110,7 +110,7 @@ flowchart TB
 | 召回层级 | 触发时机 | 上下文放置方式 | 缓存与 Token 设计 |
 | --- | --- | --- | --- |
 | 默认简要记忆注入（`createMemoryIndexHook`） | 每次模型请求前的 `before_llm_request` 时机 | 放入 `after_system`（紧随 `messages[0]` 系统提示词作为独立 `role = 'system'` 块） | 仅取高优先活跃条目的标题与短预览，硬上限 **4000 字符**。组装时操作当次请求副本，不修改静态 `messages[0]`，也不写入持久化对话历史 |
-| 按需深查长期记忆（`memory` 工具） | 模型推理中发现简要记忆信息不足，或需要读写、替代与删除时主动调用 | 作为标准 `role = 'tool'` 消息进入当前步上下文 | `search` 结合中英文切词与 BM25 词频，叠加重要度和时间衰减排序。命中后用 `read` 拉取完整正文，避免把全量历史塞进每轮请求 |
+| 按需深查长期记忆（`memory` 工具） | 模型推理中发现简要记忆信息不足，或需要读写、替代与删除时主动调用 | 作为标准 `role = 'tool'` 消息进入当前步上下文 | `search` 结合中英文切词与 BM25 词频，叠加重要度和时间衰减排序。命中后用 `read` 拉取完整正文，避免把全量历史放入每轮请求 |
 | 回查历史会话文件（`memory` 工具） | 用户追问数周前细节且长期记忆未提炼时，模型主动调用 `list_sessions` / `search_sessions` / `read_session` | 作为标准 `role = 'tool'` 消息进入当前步上下文 | 先按 BM25 检索落盘 `.jsonl` 命中片段，再按 `offset` 与 `limit` 分页读取原始对话，严格受 `(userId, projectPath)` 边界校验 |
 
 ### 两层遗忘与独立整理循环
@@ -125,19 +125,20 @@ flowchart TB
 | 离线确定性单测与压测 | `pnpm check` | **14 个文件 / 74 条用例**（零 API Key）。涵盖核心循环与双窗口隔离，以及 Hook、压缩写回与 Steering / Follow-up 队列。同时覆盖 SQLite 记忆和 Dream 整理，外加 JSONL 崩溃恢复与 32 并发混沌浸泡 |
 | 真实模型全链路与工程压测 | `pnpm test:live` | **3 个文件 / 14 条用例**（实跑 `deepseek-flash` `high` + OpenAI Responses API 全过）。涵盖真实 Open-Meteo 天气链和双窗口隔离，以及跨重启检索 `.jsonl`、真实压缩与 Dream 整理。高压与工程题包含 12KB 日志截断加 503 自纠、双纪元重启浸泡、**`256×256` GEMM + Softmax 算子优化（实测 3.32x–4.61x 加速，误差 `<= 2.22e-15`）**和**从零实现并发 DAG 调度器加 Steering 强插优先级需求（7/7 -> 8/8 独立测试验真）** |
 
-## 五、专题文档索引
+## 五、文档索引
 
-| 文档 | 内容职责 |
-| --- | --- |
-| [docs/architecture.md](docs/architecture.md) | 全局分层架构、模块职责总表与代码阅读顺序 |
-| [docs/runtime.md](docs/runtime.md) | 顶层宿主装配和资源生命周期联动，以及身份注入与 TraceHub |
-| [docs/session.md](docs/session.md) | 纯会话状态机、并发队列与 JSONL 落盘恢复 |
-| [docs/core-loop.md](docs/core-loop.md) | 无状态 ReAct 双层循环、CST-Pilot 强打断与输出解析 |
-| [docs/compaction.md](docs/compaction.md) | Turn 边界保护、滚动摘要与规则降级 |
-| [docs/hooks.md](docs/hooks.md) | 纯代码 Hook 8 个时机、4 种放置位置与错误隔离 |
-| [docs/memory.md](docs/memory.md) | SQLite 存储结构、两层遗忘与 `memory_dream` 整理循环 |
-| [docs/tools.md](docs/tools.md) | 工具契约和 Schema 校验，以及 `todo` 1-to-1 绑定与真实天气接口 |
-| [docs/logging-and-cli.md](docs/logging-and-cli.md) | 结构化日志、5 标签 Ink TUI 页面与完整 CLI 指令 |
-| [docs/stress-testing.md](docs/stress-testing.md) | 不变量核验和混沌注入，以及多小时浸泡引擎与实测基线 |
-| [docs/architecture-qa.md](docs/architecture-qa.md) | 5 个模块的架构设计题定稿与工程方案对比 |
-| [docs/ai-prompt-log.md](docs/ai-prompt-log.md) | 关键协作 Prompt 时间线与 7 条真实问题解决记录 |
+| 分类 | 文档 | 内容职责 |
+| --- | --- | --- |
+| 全局 | [docs/architecture.md](docs/architecture.md) | 分层架构、模块职责总表与代码阅读顺序 |
+| 模块设计 | [docs/design/runtime.md](docs/design/runtime.md) | 顶层宿主装配、资源生命周期联动、身份注入与 TraceHub |
+| 模块设计 | [docs/design/session.md](docs/design/session.md) | 纯会话状态机、并发队列与 JSONL 持久化恢复 |
+| 模块设计 | [docs/design/core-loop.md](docs/design/core-loop.md) | 无状态 ReAct 双层循环、CST-Pilot 强打断与输出解析 |
+| 模块设计 | [docs/design/compaction.md](docs/design/compaction.md) | Turn 边界保护、滚动摘要与规则降级 |
+| 模块设计 | [docs/design/hooks.md](docs/design/hooks.md) | 纯代码 Hook 8 个时机、4 种放置位置与错误隔离 |
+| 模块设计 | [docs/design/memory.md](docs/design/memory.md) | SQLite 存储结构、两层遗忘与 `memory_dream` 整理循环 |
+| 模块设计 | [docs/design/tools.md](docs/design/tools.md) | 工具契约、Schema 校验、`todo` 绑定与真实天气接口 |
+| 运行与验证 | [docs/usage/cli-and-logging.md](docs/usage/cli-and-logging.md) | CLI 参数、5 标签 Ink TUI、斜杠指令与结构化日志 |
+| 运行与验证 | [docs/usage/testing.md](docs/usage/testing.md) | 离线单测、真模型测试与长时浸泡压测（含实测基线） |
+| 过程记录 | [docs/records/design-questions.md](docs/records/design-questions.md) | 5 个模块的架构设计题解答与方案对比 |
+| 过程记录 | [docs/records/development-log.md](docs/records/development-log.md) | 开发阶段关键 Prompt 摘要与 7 条故障修复记录 |
+| 待办 | [TODO.md](TODO.md) | 后续可选扩展议题与已完成里程碑 |

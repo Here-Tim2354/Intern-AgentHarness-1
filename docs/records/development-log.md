@@ -4,12 +4,12 @@
 
 ## 一、开发阶段与关键 Prompt 时间线
 
-| 阶段与日期 | 关键协作 Prompt 摘要 | 落地结果与对应提交 |
+| 阶段与日期 | 关键协作 Prompt 摘要 | 实现结果与对应提交 |
 | --- | --- | --- |
 | 1. 起步与核心循环（12-21） | 明确仅做最小可用 Agent Harness，采用 TypeScript 和官方 `openai` SDK，先从基本 ReAct 循环开始并同步画架构流程图。要求工具设计单独成文档 `tools.md` | `9c40ef9`：搭建工程骨架与 ReAct 循环，接入 `ToolRegistry` 和 `TodoStore` |
 | 2. 会话隔离与模块拆分（12-21） | 要求一个会话严格对应一个 `todo` 并做校验与生命周期管理。为 `weather` 接入免密钥真实查询接口，把 `todo` 和 `calculator` 拆成独立文件，并把 `AgentLoop` 抽成类似 Pi 的无状态函数 | `30e2239`、`c0ed499`：拆分工具、接入 Open-Meteo 实时天气，抽离无状态循环 |
-| 3. Hook、压缩与打断队列（12-21） | 确认上下文压缩属于第二个独立 `AgentLoop`。所有循环统一放入 `src/loops/`，把 `react.ts` 重命名为 `core-loop.ts` 并拆分 `src/types/`。同时引入纯代码 Hook 系统与明确时机字段，并实现 Follow-up 排队与强打断 Steering | `3df4178`、`016be9c`：拆分 10 个类型子模块，落地 Hook 系统以及独立压缩循环与双队列 |
-| 4. 顶层宿主与长期记忆（12-24） | 先设计顶层 `AgentRuntime`，再按工具单位设计长期记忆。引入 `node:sqlite` 并预留 `projectPath` 字段，每 30 分钟定时加 `/dream` 手动触发独立整理循环（赋予作用域内完整增删查改权限） | `c3f2ec4`、`1719dc9`：落地 `AgentRuntime`、`SqliteMemoryStore` 与 `runMemoryDreamLoop` |
+| 3. Hook、压缩与打断队列（12-21） | 确认上下文压缩属于第二个独立 `AgentLoop`。所有循环统一放入 `src/loops/`，把 `react.ts` 重命名为 `core-loop.ts` 并拆分 `src/types/`。同时引入纯代码 Hook 系统与明确时机字段，并实现 Follow-up 排队与强打断 Steering | `3df4178`、`016be9c`：拆分 10 个类型子模块，完成 Hook 系统以及独立压缩循环与双队列 |
+| 4. 顶层宿主与长期记忆（12-24） | 先设计顶层 `AgentRuntime`，再按工具单位设计长期记忆。引入 `node:sqlite` 并预留 `projectPath` 字段，每 30 分钟定时加 `/dream` 手动触发独立整理循环（赋予作用域内完整增删查改权限） | `c3f2ec4`、`1719dc9`：实现 `AgentRuntime`、`SqliteMemoryStore` 与 `runMemoryDreamLoop` |
 | 5. 简要记忆注入与会话落盘（12-24） | 要求像系统提示词一样通过 Hook 注入不超过 4000 字的简要记忆。补充会话记录 `.jsonl` 落盘，支持 AI 检索历史会话文件 | `172b7b8`、`45c10e6`：默认 4000 字简要记忆 Hook 与 `FileSessionTranscriptStore` |
 | 6. 工程规范化（12-24） | 整理仓库结构，统一代码规范与自动化校验 | `214438d`、`55fe7d7`：接入 Biome 与严格 `tsconfig`，补充 LF 规则、MIT 协议和 GitHub Actions CI |
 | 7. TUI 与压测体系（12-25 至 12-26） | 引入成熟库补齐 CLI 终端页面与结构化日志。接入 DeepSeek `high` 思考真实测试并优先支持 OpenAI Responses API。设计多小时浸泡压测，并出算子优化与并发 DAG 调度两道真实工程题验真 | `06b2392`、`8ac5099`：Ink 5 标签 TUI、`StructuredLogger`、`OpenAIAdapter` Responses API 优先，附 74 条离线测试与 14 条真模型测试 |

@@ -12,7 +12,7 @@ Hook 系统由确定性的纯代码模块组成，在 AgentLoop 暴露的固定�
 | --- | --- | --- |
 | 执行本质 | 驱动模型决策与多步循环 | 纯代码按优先级顺序执行 |
 | 生命周期 | 独立持有状态、超时与 Trace 归属 | 依附宿主循环的某个明确时机触发 |
-| 典型用途 | 核心循环 `runCoreLoop`、压缩循环 `runCompactionLoop` | 输出截断与工具阻断，以及提示词注入和阈值触发压缩 |
+| 典型用途 | 核心循环 `runCoreLoop`、压缩循环 `runCompactionLoop`、记忆整理循环 `runMemoryDreamLoop` | 输出截断与工具阻断，以及提示词注入和阈值触发压缩 |
 
 ## 二、8 个生命周期时机
 
@@ -64,7 +64,7 @@ export interface AgentHook {
 }
 ```
 
-1. **优先级排序**：`HookRegistry.register` 拦住重名 Hook，并按 `priority` 升序排列执行。
+1. **优先级排序**：`HookRegistry.register` 拦截重名 Hook，并按 `priority` 升序排列执行。
 2. **统一身份上下文**：所有时机上下文继承 `BaseHookContext`，均包含由 `AgentRuntime` 和主循环注入的 `sessionId`、`userId`、`projectPath`、`loopName`、`step` 与 `signal`。
 3. **错误隔离**：默认模式下某个 Hook 抛错会写入 `hook_error` Trace 事件并跳过该 Hook，后续 Hook 与主循环继续执行。
 

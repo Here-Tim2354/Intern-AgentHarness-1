@@ -86,16 +86,16 @@ flowchart TB
 | 层级 | 源码路径 | 核心职责 | 专题文档 |
 | --- | --- | --- | --- |
 | 类型契约 | `src/types/`（10 个领域子模块） | 按领域拆分消息与工具、Hook 与 Loop，外加会话和 Runtime、记忆和日志接口契约 | 本文档 |
-| 顶层宿主层 | `src/runtime/`（`agent-runtime.ts`、`trace-hub.ts`、`defaults.ts`） | 装配全局依赖并联动会话资源，同时负责多订阅 Trace 分发以及三类 AgentLoop 调度 | [runtime.md](runtime.md) |
-| 纯会话状态层 | `src/session/`（`manager.ts`、`queue.ts`、`id.ts`、`transcript-store.ts`） | 管理多窗口纯数据与 `projectPath` 作用域，驱动状态机流转、JSONL 落盘检索与 Steering / Follow-up 队列 | [session.md](session.md) |
-| 核心循环 | `src/loops/core-loop.ts`、`src/loops/prompts.ts` | 执行无状态 ReAct 双层循环、暴露 8 个时机与强打断抢占 | [core-loop.md](core-loop.md) |
-| 上下文压缩循环 | `src/loops/compaction.ts` | 独立生命周期的滚动摘要压缩，保护 Turn 边界并支持规则降级 | [compaction.md](compaction.md) |
-| 记忆系统与整理循环 | `src/memory/`、`src/tools/memory.ts`、`src/loops/memory-dream.ts` | 基于 `node:sqlite` 的跨会话记忆与两层遗忘机制，提供工具渐进召回，以及定时和 `/dream` 独立整理循环 | [memory.md](memory.md) |
-| 纯代码 Hook 层 | `src/hooks/`（`runner.ts`、`builtin.ts`、`compaction-hook.ts`、`memory-hook.ts`） | 按明确时机与放置位置执行确定性拦截和截断，同时处理压缩触发与默认简要记忆注入 | [hooks.md](hooks.md) |
-| 模型协议与解析层 | `src/llm/client.ts`、`src/llm/parser.ts` | 优先使用 OpenAI Responses API 并在不支持时自动降级 Chat Completions，透传 `AbortSignal` 并统一提取思考与工具调用 | [core-loop.md](core-loop.md) |
-| 工具层 | `src/tools/`（`registry.ts`、`validator.ts`、`todo.ts`、`calculator.ts`、`weather.ts`、`memory.ts`） | 负责工具注册与 Schema 校验，提供 `todo` 资源适配与算术计算，同时接入真实天气接口和记忆工具 | [tools.md](tools.md) |
-| 观测与日志层 | `src/trace/`、`src/runtime/trace-hub.ts`、`src/logging/` | 按 `loopName` 区分各循环 Trace，并通过 `StructuredLogger` 分级写入内存缓冲与 JSONL 文件 | [logging-and-cli.md](logging-and-cli.md) |
-| 终端界面与压测层 | `src/tui/`、`src/simulation/`、`src/cli.ts` | 提供基于 Ink 与 Commander 的 5 标签实时 TUI 页面、零 API Key 并发压测，以及面向多小时运行的混沌浸泡压测引擎 | [logging-and-cli.md](logging-and-cli.md)、[stress-testing.md](stress-testing.md) |
+| 顶层宿主层 | `src/runtime/`（`agent-runtime.ts`、`trace-hub.ts`、`defaults.ts`） | 装配全局依赖并联动会话资源，同时负责多订阅 Trace 分发以及三类 AgentLoop 调度 | [design/runtime.md](design/runtime.md) |
+| 纯会话状态层 | `src/session/`（`manager.ts`、`queue.ts`、`id.ts`、`transcript-store.ts`） | 管理多窗口纯数据与 `projectPath` 作用域，驱动状态机流转、JSONL 落盘检索与 Steering / Follow-up 队列 | [design/session.md](design/session.md) |
+| 核心循环 | `src/loops/core-loop.ts`、`src/loops/prompts.ts` | 执行无状态 ReAct 双层循环、暴露 8 个时机与强打断抢占 | [design/core-loop.md](design/core-loop.md) |
+| 上下文压缩循环 | `src/loops/compaction.ts` | 独立生命周期的滚动摘要压缩，保护 Turn 边界并支持规则降级 | [design/compaction.md](design/compaction.md) |
+| 记忆系统与整理循环 | `src/memory/`、`src/tools/memory.ts`、`src/loops/memory-dream.ts` | 基于 `node:sqlite` 的跨会话记忆与两层遗忘机制，提供工具渐进召回，以及定时和 `/dream` 独立整理循环 | [design/memory.md](design/memory.md) |
+| 纯代码 Hook 层 | `src/hooks/`（`runner.ts`、`builtin.ts`、`compaction-hook.ts`、`memory-hook.ts`） | 按明确时机与放置位置执行确定性拦截和截断，同时处理压缩触发与默认简要记忆注入 | [design/hooks.md](design/hooks.md) |
+| 模型协议与解析层 | `src/llm/client.ts`、`src/llm/parser.ts` | 优先使用 OpenAI Responses API 并在不支持时自动降级 Chat Completions，透传 `AbortSignal` 并统一提取思考与工具调用 | [design/core-loop.md](design/core-loop.md) |
+| 工具层 | `src/tools/`（`registry.ts`、`validator.ts`、`todo.ts`、`calculator.ts`、`weather.ts`、`memory.ts`） | 负责工具注册与 Schema 校验，提供 `todo` 资源适配与算术计算，同时接入真实天气接口和记忆工具 | [design/tools.md](design/tools.md) |
+| 观测与日志层 | `src/trace/`、`src/runtime/trace-hub.ts`、`src/logging/` | 按 `loopName` 区分各循环 Trace，并通过 `StructuredLogger` 分级写入内存缓冲与 JSONL 文件 | [usage/cli-and-logging.md](usage/cli-and-logging.md) |
+| 终端界面与压测层 | `src/tui/`、`src/simulation/`、`src/cli.ts` | 提供基于 Ink 与 Commander 的 5 标签实时 TUI 页面、零 API Key 并发压测，以及面向多小时运行的混沌浸泡压测引擎 | [usage/cli-and-logging.md](usage/cli-and-logging.md)、[usage/testing.md](usage/testing.md) |
 
 ## 三、整体设计原则
 
@@ -104,24 +104,17 @@ flowchart TB
 3. **AgentLoop 与纯代码 Hook 解耦**：自主模型循环放在 `src/loops/`，确定性纯代码拦截、截断和上下文注入放在 `src/hooks/`，通过 8 个明确时机交互。
 4. **运行期强打断与排队并存**：空闲直接运行，运行中支持 CST-Pilot 风格的强打断 Steering 与顺序衔接的 Follow-up 排队，两种路径都保持消息协议闭合。
 5. **受控身份按三级作用域隔离**：Runtime 每次调度统一注入 `sessionId`、`userId` 与预留的 `projectPath`。会话资源按 `sessionId` 严格 1-to-1 隔离，跨会话记忆按 `(userId, projectPath)` 隔离并支持全局共享。
-6. **文档按职责分层**：整体架构只保留全局分层与边界，具体实现写在对应专题文档中。
+6. **文档按职责分层**：本文件描述全局分层与边界，`design/` 对应各源码模块，`usage/` 记录运行和验证方式，`records/` 保存设计题解答和开发过程记录。后续待办集中在根目录 [TODO.md](../TODO.md)。
 
 ## 四、代码阅读顺序
 
 1. `src/types/index.ts` 与各子文件：通读消息与工具、Hook 时机与 Loop，以及会话、Runtime 和记忆接口定义。
-2. [runtime.md](runtime.md) + `src/runtime/`：理清顶层宿主装配和资源生命周期联动，以及身份注入与多订阅 Trace 分发。
-3. [session.md](session.md) + `src/session/`：理清纯会话容器、状态机流转与 Steering/Follow-up 队列。
-4. [core-loop.md](core-loop.md) + `src/loops/core-loop.ts` + `src/llm/`：理清核心循环、双抢占点与输出解析。
-5. [hooks.md](hooks.md) + `src/hooks/`：理清 8 个时机、4 种上下文放置位置与内置纯代码 Hook。
-6. [compaction.md](compaction.md) + `src/loops/compaction.ts`：理清独立压缩循环与 Turn 边界切分。
-7. [memory.md](memory.md) + `src/memory/` + `src/loops/memory-dream.ts`：理清 SQLite 存储、遗忘规则与记忆整理循环。
-8. [tools.md](tools.md) + `src/tools/`：理清工具注册、Schema 校验与内置工具。
-9. [logging-and-cli.md](logging-and-cli.md) + `src/logging/` + `src/tui/` + `src/simulation/`：理清结构化日志、Ink TUI 页面与离线大规模压测引擎。
-10. [stress-testing.md](stress-testing.md) + `src/simulation/{invariants,chaos,soak}.ts`：理清健壮性、生命周期安全与多小时真实模型浸泡压测体系。
-
-## 五、后续阶段扩展位置
-
-| 规划能力 | 接入位置 |
-| --- | --- |
-| 扩展 `search` / `read_docs` 工具 | 在 `src/tools/` 新增独立文件并通过 `runtime.registerTool` 挂载，长输出自动由 `createToolOutputTruncationHook` 保护 |
-| 多工作区 TUI 接入 | 直接向 `runtime.createSession({ projectPath })` 传入当前工作区路径，底层记忆与整理作用域自动生效 |
+2. [design/runtime.md](design/runtime.md) + `src/runtime/`：理清顶层宿主装配和资源生命周期联动，以及身份注入与多订阅 Trace 分发。
+3. [design/session.md](design/session.md) + `src/session/`：理清纯会话容器、状态机流转与 Steering/Follow-up 队列。
+4. [design/core-loop.md](design/core-loop.md) + `src/loops/core-loop.ts` + `src/llm/`：理清核心循环、双抢占点与输出解析。
+5. [design/hooks.md](design/hooks.md) + `src/hooks/`：理清 8 个时机、4 种上下文放置位置与内置纯代码 Hook。
+6. [design/compaction.md](design/compaction.md) + `src/loops/compaction.ts`：理清独立压缩循环与 Turn 边界切分。
+7. [design/memory.md](design/memory.md) + `src/memory/` + `src/loops/memory-dream.ts`：理清 SQLite 存储、遗忘规则与记忆整理循环。
+8. [design/tools.md](design/tools.md) + `src/tools/`：理清工具注册、Schema 校验与内置工具。
+9. [usage/cli-and-logging.md](usage/cli-and-logging.md) + `src/logging/` + `src/tui/` + `src/simulation/`：理清结构化日志、Ink TUI 页面与离线并发模拟压测引擎。
+10. [usage/testing.md](usage/testing.md) + `src/simulation/{invariants,chaos,soak}.ts`：理清离线测试、真实模型测试与多小时浸泡压测体系。

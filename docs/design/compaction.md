@@ -31,7 +31,7 @@ flowchart TD
 2. **只按用户轮次切分**：切分点只落在非 `[Observation]` 的 `role === 'user'` 消息处，保持 `assistant(toolCalls)` 与紧随其后的 `role === 'tool'` 完整配对。
 3. **保留近期原文**：最近 `keepRecentTurns` 轮（默认 2 轮）完整保留在摘要之后，保证短期追问流畅承接。
 
-## 三、滚动摘要与降级兜底
+## 三、滚动摘要与规则降级
 
 1. **滚动更新**：首次压缩读取滑出窗口的旧轮次生成摘要。再次超阈值时，把上一次摘要与新增旧轮次一起交给压缩模型合并，无需从第一轮重读全量原文。
 2. **结构化槽位**：`COMPACTION_SYSTEM_PROMPT` 规定输出包含用户目标与已确认事实，以及关键工具结果和未完成事项，避免丢失具体数字和待办状态。
@@ -41,5 +41,5 @@ flowchart TD
 
 | 入口 | 调用位置 | 适用场景 |
 | --- | --- | --- |
-| 自动触发（`createAutoCompactionHook`） | 挂载在核心循环的 `before_llm_request` 时机，通过 `createDefaultRuntime({ autoCompaction })` 一键接入 `TraceHub`（见 [hooks.md](hooks.md)、[runtime.md](runtime.md)） | 每次请求模型前检测字符数，超过 `maxContextChars` 自动压缩并通过 `commitWorkingMessages` 写回工作历史与 `.jsonl` 持久化记录，内置 `maxCachedSessions`（默认 500）LRU 上限防止长跑泄漏 |
+| 自动触发（`createAutoCompactionHook`） | 挂载在核心循环的 `before_llm_request` 时机，通过 `createDefaultRuntime({ autoCompaction })` 一键接入 `TraceHub`（见 [hooks.md](hooks.md)、[runtime.md](runtime.md)） | 每次请求模型前检测字符数，超过 `maxContextChars` 自动压缩并通过 `commitWorkingMessages` 写回工作历史与 `.jsonl` 持久化记录，内置 `maxCachedSessions`（默认 500），按最近最少使用策略淘汰旧会话摘要缓存 |
 | 手动触发（`AgentRuntime.compactSession`） | 空闲会话显式调用或 CLI 执行 `/compact`（见 [runtime.md](runtime.md)、[session.md](session.md)） | 主动折叠当前会话历史并写回持久化 `messages` |

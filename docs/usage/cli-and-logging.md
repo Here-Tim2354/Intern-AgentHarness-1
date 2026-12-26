@@ -1,6 +1,6 @@
 # 日志系统、TUI 页面与 CLI 入口
 
-本文档说明结构化日志系统、基于 Ink 和 Commander 的终端页面以及交互命令规范。顶层宿主见 [runtime.md](runtime.md)，压力测试与多小时浸泡设计见 [stress-testing.md](stress-testing.md)。
+本文档说明结构化日志系统、基于 Ink 和 Commander 的终端页面以及交互命令规范。顶层宿主见 [runtime.md](../design/runtime.md)，测试分层与长时浸泡压测见 [testing.md](testing.md)。
 
 源码位置：`src/types/logging.ts`、`src/logging/`、`src/tui/`、`src/cli.ts`、`src/simulation/sim-llm.ts`、`src/simulation/runner.ts`
 
@@ -79,7 +79,7 @@ pnpm dev -- --sim --db ./data/memory.sqlite --sessions-dir ./data/sessions --log
 # 5. 运行批量离线并发压测
 pnpm sim -- -s 12 -t 4 -c 4 -u 3 --log-file ./data/sim.jsonl
 
-# 6. 运行长时工程浸泡压测（支持 sim 离线与 live 真实模型，详规见 stress-testing.md）
+# 6. 运行长时工程浸泡压测（支持 sim 离线与 live 真实模型，详规见 testing.md）
 pnpm soak -- --mode sim --duration 30s --restarts 1 --work-dir ./data/soak-sim
 
 # 7. 运行真实模型全链路集成、压测与工程开发测试（14 题）

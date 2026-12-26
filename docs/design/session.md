@@ -1,6 +1,6 @@
 # 会话管理设计
 
-本文档说明 `SessionManager` 的纯数据容器结构、生命周期状态机，以及队列投递和 JSONL 持久化机制。顶层宿主装配与资源联动见 [runtime.md](runtime.md)，CLI 与 TUI 会话操作指令见 [logging-and-cli.md](logging-and-cli.md)，有状态工具 `todo` 的资源适配器细节见 [tools.md](tools.md)。
+本文档说明 `SessionManager` 的纯数据容器结构、生命周期状态机，以及队列投递和 JSONL 持久化机制。顶层宿主装配与资源联动见 [runtime.md](runtime.md)，CLI 与 TUI 会话操作指令见 [cli-and-logging.md](../usage/cli-and-logging.md)，有状态工具 `todo` 的资源适配器细节见 [tools.md](tools.md)。
 
 源码位置：`src/session/manager.ts`、`src/session/queue.ts`、`src/session/id.ts`、`src/session/transcript-store.ts`
 
@@ -44,7 +44,7 @@ stateDiagram-v2
 
 ## 三、隔离与并发规则
 
-1. **身份与项目字段校验**：`validateSessionId` 限制为 1-64 位字母、数字、下划线或连字符，创建时拦截重名会话。`validateUserId` 拦住空白用户标识。`normalizeProjectPath` 规范化预留的项目路径字段，供多工作区记忆隔离使用。
+1. **身份与项目字段校验**：`validateSessionId` 限制为 1-64 位字母、数字、下划线或连字符，创建时拦截重名会话。`validateUserId` 拦截空白用户标识。`normalizeProjectPath` 规范化预留的项目路径字段，供多工作区记忆隔离使用。
 2. **只读防御拷贝**：`getMessages`、`getMetadata` 和 `getSnapshot` 均返回浅拷贝，避免外部直接篡改会话内部数组和状态。
 3. **空闲直跑、忙碌按策略分流**：空闲会话经由 `AgentRuntime.submit` 调用 `beginRun` 启动 `runCoreLoop`。运行中的会话按投递模式进入 `SessionInputQueue`，`steer` 递增 epoch 立即抢占，`queue` 排入 Follow-up 队列等待当前轮收尾后衔接执行。
 4. **单会话串行提交、跨会话并发**：同一会话通过 `running` 状态锁保证历史写回串行，运行中禁止 `close`、`delete` 和手动 `compactSession`。不同会话互不阻塞，可并发执行。

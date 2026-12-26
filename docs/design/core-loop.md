@@ -73,14 +73,14 @@ flowchart LR
 
 1. **思考过程隔离与双协议回传**：`reasoning_content`、`reasoning`、`<think>`、`<thought>` 和 `Thought:` 都会归入 `thought`，保存在内部消息与 `TraceEvent` 中供观测，默认不拼接回后续发给模型的 `content`。`OpenAIAdapter` 默认优先使用 OpenAI Responses API（`apiMode = 'auto'`，固定 `store: false`，多步工具调用原样回传 `reasoningItems` 与 `function_call` / `function_call_output` 配对），仅在上游明确不支持 `/responses` 时自动降级到 Chat Completions 并兼容 DeepSeek `reasoning_content` 字段。
 2. **参数容错**：参数字符串为空时解析为 `{}`。JSON 损坏或非对象时不抛异常，写入 `ToolCall.parseError`，交由工具执行层包装为错误 Observation 回传给模型自纠。
-3. **多协议兼容**：优先走 OpenAI 原生 `tool_calls`，同时兜底 `<tool_call>{...}</tool_call>` 和经典 ReAct `Action / Action Input` 文本格式。
+3. **多协议兼容**：优先走 OpenAI 原生 `tool_calls`，并回退支持 `<tool_call>{...}</tool_call>` 和经典 ReAct `Action / Action Input` 文本格式。
 
 ## 四、协议不变量与异常策略
 
 | 场景 | 处理策略 | 保障的不变量 |
 | --- | --- | --- |
 | 原生工具调用（`native`） | 写入 `assistant(toolCalls)` 后逐条写入同 `toolCallId` 的 `role: 'tool'` | 严格满足 OpenAI `tool_calls` 与 `tool` 消息 1-to-1 配对 |
-| 文本兜底调用（`text_fallback`） | 写入普通 `assistant` 后，将结果合并写入 `role: 'user'` 的 `[Observation]` | 避免向 OpenAI 协议发送孤立 `role: 'tool'` 引发 400 错误 |
+| 文本格式回退调用（`text_fallback`） | 写入普通 `assistant` 后，将结果合并写入 `role: 'user'` 的 `[Observation]` | 避免向 OpenAI 协议发送孤立 `role: 'tool'` 引发 400 错误 |
 | 工具解析校验失败，或被拦截与执行抛错 | 封装为 `ok: false` 的结果照常回注，循环继续 | 模型可读取报错并在下一轮修正参数 |
 | 被 Steering 抢占 | 丢弃未完成的模型调用或补齐跳过工具的 `role: 'tool'` 消息 | 转向后上下文始终合法闭合，不触发协议报错 |
 | LLM 接口报错或主动取消 | 放弃工作副本，返回原始 `baseMessages` 且 `newMessages` 为空 | 历史中不残留未闭合对话，支持直接重试 |
