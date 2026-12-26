@@ -239,7 +239,7 @@ export interface WeatherProvider {
 
 关键工程处理：
 
-1. **免密钥真实查询**：默认采用 Open-Meteo 公开地理编码与实时预报接口，无需配置额外 API Key，消除密钥泄漏风险。
+1. **免密钥真实查询**：默认采用 Open-Meteo 公开地理编码与实时预报接口，无需配置额外 API Key。
 2. **中文后缀回退**：Open-Meteo 地理编码对无后缀城市名（如“广州”）命中率更高，首次查询为空且末尾含 `市/区/县` 时自动去后缀重试一次。
 3. **超时与错误隔离**：通过 `AbortController` 限制单次请求超时（默认 10s），查无此城、超时或非 200 状态均转为清晰错误并由 `ToolRegistry` 封装为 Observation。
 4. **可替换测试替身**：支持注入自定义 `fetchFn` 测试协议解析，或在端到端测试中注入 `MockWeatherProvider` 保持确定性。

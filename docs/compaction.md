@@ -28,7 +28,7 @@ flowchart TD
 `splitMessagesByTurnBoundary(messages, keepRecentTurns)` 严格遵守三条约束：
 
 1. **头部静态系统消息原样保留**：过滤掉旧的 `[历史对话摘要]` 块，防止多层摘要嵌套。
-2. **只按用户轮次切分**：切分点只落在非 `[Observation]` 的 `role === 'user'` 消息处，绝不把 `assistant(toolCalls)` 与紧随其后的 `role === 'tool'` 劈成两半。
+2. **只按用户轮次切分**：切分点只落在非 `[Observation]` 的 `role === 'user'` 消息处，保持 `assistant(toolCalls)` 与紧随其后的 `role === 'tool'` 完整配对。
 3. **保留近期原文**：最近 `keepRecentTurns` 轮（默认 2 轮）完整保留在摘要之后，保证短期追问流畅承接。
 
 ## 三、滚动摘要与降级兜底

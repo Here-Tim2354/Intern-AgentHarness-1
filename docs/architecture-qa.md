@@ -40,7 +40,7 @@ flowchart TB
 | 设计维度 | 具体策略 | 工程收益与权衡 |
 | --- | --- | --- |
 | 先裁剪低价值体积 | 单条工具输出超过 4000 字符时立即在 `after_tool_call` 截断并附截断标记，思考文本仅存入内部 Trace | 降低压缩触发频率，避免为一条 12KB 日志提前丢弃早期对话 |
-| Turn 边界保护 | 只在 `role = 'user'` 的完整轮次起点切分待压区域，绝不劈断工具调用链 | 保证压缩后 `assistant(toolCalls)` 与 `role = 'tool'` 严格 1-to-1 配对 |
+| Turn 边界保护 | 只在 `role = 'user'` 的完整轮次起点切分待压区域，保持工具调用链完整 | 保证压缩后 `assistant(toolCalls)` 与 `role = 'tool'` 严格 1-to-1 配对 |
 | 滚动摘要加近期原文 | 将旧轮折叠为固定结构摘要（用户目标、已确认事实、关键工具结果、未完成事项），并保留最近 `keepRecentTurns` 轮原话 | 兼顾长程连续性与近期指代准确度，防止刚说完的参数失真 |
 | 压缩写回防重复触发 | 通过 `commitWorkingMessages` 同步替换运行期工作数组，并向 `.jsonl` 写入 `messages_replaced` 事件 | 避免超过阈值后每一轮都重复触发压缩浪费 Token |
 | 前缀缓存友好 | `messages[0]` 静态系统提示词保持字节不变，动态记忆放在请求副本的 `after_system` 位置，仅在跨阈值时批量折叠旧轮 | 绝大多数正常轮次维持缓存前缀命中 |
@@ -144,4 +144,4 @@ flowchart LR
 
 1. **统一内部消息模型**：业务循环只操作内部强类型 `Message`，隔离具体厂商字段。`thought` 仅用于观测，协议层按需保存并回传 `reasoningItems` 或 `reasoning_content`。
 2. **双协议优先级**：`OpenAIAdapter` 默认优先调用 Responses API（固定 `store: false`），在上游明确返回不支持 `/responses` 时自动降级到 Chat Completions，避免不同网关切换时修改业务代码。
-3. **不信任模型参数格式**：`parseModelOutput` 优先解析原生 `tool_calls`，兼容兜底文本调用格式，并在执行前统一经过 `validateToolArguments` 做 JSON Schema 校验，失败时把清晰错误回传给模型自纠。
+3. **参数校验兜底**：`parseModelOutput` 优先解析原生 `tool_calls`，兼容兜底文本调用格式，并在执行前统一经过 `validateToolArguments` 做 JSON Schema 校验，失败时把清晰错误回传给模型自纠。

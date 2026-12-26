@@ -21,7 +21,7 @@
 ## 实施待办
 
 ### 阶段 1：TS 工程骨架与最小 ReAct 循环
-- [x] 初始化 Git 仓库、TypeScript 工程、`.gitignore`（屏蔽 `.env` 与密钥文件）及 `.env.example`
+- [x] 初始化 Git 仓库、TypeScript 工程、`.gitignore` 及 `.env.example`
 - [x] 按领域拆分类型系统为 `src/types/`（`message`、`tool`、`llm`、`trace`、`hook`、`loop`、`session`、`runtime`、`memory`、`logging`）
 - [x] 接入官方 `openai` SDK（优先 OpenAI Responses API，不支持时自动降级 Chat Completions，环境变量读取配置、支持 DeepSeek `high` 思考与 `reasoningItems` 回传）
 - [x] 实现工具注册机制与 JSON Schema 参数校验（`ToolRegistry`、`validateToolArguments`）
@@ -65,5 +65,5 @@
 - [x] 编写 `README.md`（运行方式、系统设计、Memory 召回时机与放置方式说明）
 - [x] 按 `timdocize` 与去 AI 味规范统一整理 `docs/` 专题文档
 - [x] 整理 AI Prompt 与问题解决记录文档（[docs/ai-prompt-log.md](docs/ai-prompt-log.md)）
-- [x] 全仓扫描确认零 API Key 与密钥泄漏（105 个仓库文件及完整 git 历史均 0 命中）
+- [x] 全仓密钥扫描（105 个仓库文件及完整 git 历史 0 命中）
 - [x] 验证全新环境一键安装与测试全通过，推送 GitHub 并核对提交内容

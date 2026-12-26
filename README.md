@@ -32,7 +32,7 @@ pnpm soak -- --mode sim --duration 30s --restarts 1
 
 ### 3. 连接真实模型运行
 
-复制 `.env.example` 为 `.env` 并在本地填写密钥（`.env` 已在 `.gitignore` 中屏蔽，严禁提交到仓库）：
+复制 `.env.example` 为 `.env` 并在本地填写密钥：
 
 ```bash
 cp .env.example .env
@@ -99,7 +99,7 @@ flowchart TB
 
 1. **进入 Context 的内容**：用户输入与助手回复，加上工具调用及截断后的工具结果（默认单条上限 4000 字符，防止大日志撑爆窗口），以及按需召回的记忆片段。
 2. **思考过程隔离**：模型返回的 `reasoning_content`、`reasoning` 与 `<think>` 统一收入内部 `thought` 与 Trace 用于观测，不拼接回后续请求的 `content`。在 Responses API 多步工具调用链中，按协议原样回传结构化 `reasoningItems` 以保证推理连贯。
-3. **上下文滚动压缩**：超过 `maxContextChars` 阈值时由 `createAutoCompactionHook` 触发独立 `runCompactionLoop`，只在完整用户 Turn 边界切分（绝不劈断 `assistant(toolCalls)` 与 `role = 'tool'` 配对），将旧轮折叠为结构化摘要后通过 `commitWorkingMessages` 写回工作历史与 `.jsonl`，模型异常时自动降级为确定性规则摘要。
+3. **上下文滚动压缩**：超过 `maxContextChars` 阈值时由 `createAutoCompactionHook` 触发独立 `runCompactionLoop`，只在完整用户 Turn 边界切分（保持 `assistant(toolCalls)` 与 `role = 'tool'` 完整配对），将旧轮折叠为结构化摘要后通过 `commitWorkingMessages` 写回工作历史与 `.jsonl`，模型异常时自动降级为确定性规则摘要。
 
 ## 三、Memory 召回时机与放置方式
 
