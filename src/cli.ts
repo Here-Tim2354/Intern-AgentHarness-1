@@ -383,8 +383,38 @@ async function runInteractive(opts: InteractiveCliOptions): Promise<void> {
       }
 
       try {
-        const result = await runtime.chat(activeSessionId, line);
-        console.log(`\nAgent (${result.status}, ${result.steps} step)> ${result.answer}`);
+        let streamedChars = 0;
+        let wroteHeader = false;
+        const detachStream = runtime.subscribeStream((event) => {
+          if (event.sessionId !== activeSessionId) return;
+          if (event.type === 'reset') {
+            if (streamedChars > 0) {
+              output.write('\n');
+              streamedChars = 0;
+              wroteHeader = false;
+            }
+            return;
+          }
+          if (event.type === 'text_delta') {
+            if (!wroteHeader) {
+              output.write('\nAgent> ');
+              wroteHeader = true;
+            }
+            output.write(event.delta);
+            streamedChars += event.delta.length;
+          }
+        });
+        let result: Awaited<ReturnType<typeof runtime.chat>>;
+        try {
+          result = await runtime.chat(activeSessionId, line);
+        } finally {
+          detachStream();
+        }
+        if (streamedChars > 0) {
+          output.write(`\n[${result.status}, ${result.steps} step]\n`);
+        } else {
+          console.log(`\nAgent (${result.status}, ${result.steps} step)> ${result.answer}`);
+        }
       } catch (err) {
         console.log(`\n无法发送：${err instanceof Error ? err.message : String(err)}`);
       }

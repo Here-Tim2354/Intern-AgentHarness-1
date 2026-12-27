@@ -10,3 +10,9 @@ export {
   type ResponsesPayload,
 } from './client.js';
 export { parseModelOutput, parseToolArguments } from './parser.js';
+export {
+  createVisibleTextStreamFilter,
+  decodeUtf8Chunks,
+  splitIntoCodePointChunks,
+  Utf16SurrogateBuffer,
+} from './stream.js';

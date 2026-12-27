@@ -9,7 +9,8 @@ export function charDisplayWidth(ch: string): number {
     (code >= 0xf900 && code <= 0xfaff) ||
     (code >= 0xfe10 && code <= 0xfe6f) ||
     (code >= 0xff00 && code <= 0xff60) ||
-    (code >= 0xffe0 && code <= 0xffe6)
+    (code >= 0xffe0 && code <= 0xffe6) ||
+    (code >= 0x20000 && code <= 0x323af)
   ) {
     return 2;
   }

@@ -13,6 +13,8 @@ import type { TraceSink } from '../trace/logger.js';
 import type {
   AgentHook,
   AgentRunResult,
+  AgentStreamEvent,
+  AgentStreamSink,
   CompactionResult,
   CompactSessionOptions,
   CreateSessionOptions,
@@ -93,6 +95,7 @@ export class AgentRuntime {
   private readonly sessions: SessionManager;
   private readonly resources = new Map<string, SessionResourceLifecycle>();
   private readonly traceHub = new TraceHub();
+  private readonly streamSubscribers = new Set<AgentStreamSink>();
   private readonly memoryStore?: MemoryStore;
   private readonly sessionTranscriptStore?: SessionTranscriptStore;
   private readonly activeDreamRuns = new Map<string, Promise<MemoryDreamResult>>();
@@ -210,6 +213,23 @@ export class AgentRuntime {
 
   createTraceSink(): TraceSink {
     return this.traceHub.createSink();
+  }
+
+  subscribeStream(sink: AgentStreamSink): TraceUnsubscribe {
+    this.streamSubscribers.add(sink);
+    return () => {
+      this.streamSubscribers.delete(sink);
+    };
+  }
+
+  private emitStreamEvent(event: AgentStreamEvent): void {
+    for (const sink of this.streamSubscribers) {
+      try {
+        sink(event);
+      } catch {
+        // 隔离单个流式订阅者异常，不影响主循环
+      }
+    }
   }
 
   // -------------------- 会话与资源生命周期 --------------------
@@ -343,6 +363,8 @@ export class AgentRuntime {
       hooks: this.hooks,
       queues: queue,
       onTrace: this.traceHub.createSink(),
+      onStream:
+        this.streamSubscribers.size > 0 ? (event) => this.emitStreamEvent(event) : undefined,
     })
       .then((result) => {
         this.sessions.finishRun(

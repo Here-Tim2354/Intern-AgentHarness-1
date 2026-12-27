@@ -16,6 +16,7 @@
 | 8. 文档整理与收尾（12-26） | 按 `timdocize` 和去 AI 味规范统一整理 `README.md` 与 `docs/`，补齐 5 道架构设计题定稿、AI 协作记录和全新环境校验 | `25e292a`、`6a103f0`、`660fb76` |
 | 9. 迁移至 OpenTUI + Bun（12-27） | 要求将终端界面迁移到 OpenTUI 并引入 Bun 运行时 | 移除 `ink`，接入 `@opentui/core` 与 `@opentui/react`（`0.9.19`）和 Bun `1.5.0`，重写 5 视图原生组件并接入 `oven-sh/setup-bun` CI |
 | 10. 新增 `pwsh` 工具（12-27） | 要求配置 `pwsh` 工具并附带防破坏性操作提示词 | 新增 `src/tools/pwsh.ts`，挂载 `PWSH_SAFETY_PROMPT` 和 `detectDestructivePwshCommand` 高风险命令拦截，并同步接入 `DEFAULT_SYSTEM_PROMPT`、`createDefaultRuntime` 与 `--no-pwsh` 参数 |
+| 11. 补齐 CJK 安全流式输出（12-27） | 要求支持流式输出并妥善处理 CJK | 新增 `src/llm/stream.ts` 代理对与 UTF-8 缓冲过滤，打通 Responses / Chat Completions 双协议流式、Runtime `subscribeStream`、`SimulationLLMClient.stream`、OpenTUI 32ms 合帧渲染与 Plain CLI 实时打印 |
 
 ---
 

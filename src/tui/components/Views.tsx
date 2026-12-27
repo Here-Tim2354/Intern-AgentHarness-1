@@ -12,7 +12,7 @@ import type {
   SessionTranscriptSummary,
 } from '../../types/index.js';
 import { QUICK_PROMPTS } from '../commands.js';
-import { type ChatBlock, clip, padEndCols, renderBar } from '../text-utils.js';
+import { type ChatBlock, clip, padEndCols, renderBar, wrapText } from '../text-utils.js';
 import { levelColor, sessionStatusColor, THEME } from '../theme.js';
 
 export function ChatView(props: {
@@ -20,19 +20,32 @@ export function ChatView(props: {
   width: number;
   scrollRef: RefObject<ScrollBoxRenderable | null>;
   isBusy: boolean;
+  streamingText?: string;
+  streamingReasoning?: string;
   spinnerFrame: string;
   showSidebar: boolean;
   recentLogs: readonly LogEntry[];
   logCounts: { debug: number; info: number; warn: number; error: number };
 }) {
-  const { blocks, width, scrollRef, isBusy, spinnerFrame, showSidebar, recentLogs, logCounts } =
-    props;
+  const {
+    blocks,
+    width,
+    scrollRef,
+    isBusy,
+    streamingText = '',
+    streamingReasoning = '',
+    spinnerFrame,
+    showSidebar,
+    recentLogs,
+    logCounts,
+  } = props;
   const showCompactLogStrip = !showSidebar;
   const rule = '─'.repeat(Math.max(16, width - 2));
+  const streamLines = streamingText ? wrapText(streamingText, Math.max(20, width - 8)) : [];
 
   return (
     <box flexDirection="column" flexGrow={1} justifyContent="space-between" paddingX={1}>
-      {blocks.length === 0 ? (
+      {blocks.length === 0 && !streamingText && !isBusy ? (
         <box flexDirection="column" flexGrow={1} justifyContent="center" paddingX={1} gap={1}>
           {width >= 78 ? (
             <ascii-font text="AGENT HARNESS" font="tiny" color={THEME.text} />
@@ -158,12 +171,34 @@ export function ChatView(props: {
               );
             })}
 
-            {isBusy && (
+            {streamingText ? (
+              <box flexDirection="column" marginTop={1} paddingLeft={1} width="100%">
+                <box flexDirection="row" gap={1}>
+                  <text fg={THEME.accent}>{spinnerFrame}</text>
+                  <text fg={THEME.textSecondary}>
+                    <b>Agent</b>
+                  </text>
+                  {streamingReasoning ? (
+                    <text fg={THEME.textMuted} truncate>
+                      {clip(streamingReasoning, Math.max(16, width - 22))}
+                    </text>
+                  ) : null}
+                </box>
+                <text fg={THEME.text} selectable wrapMode="char">
+                  {streamLines.join('\n')}
+                  <span fg={THEME.accent}>▏</span>
+                </text>
+              </box>
+            ) : isBusy ? (
               <box flexDirection="row" marginTop={1} paddingLeft={1}>
                 <text fg={THEME.accent}>{spinnerFrame}</text>
-                <text fg={THEME.textSecondary}> 正在生成或执行工具…</text>
+                <text fg={THEME.textSecondary}>
+                  {streamingReasoning
+                    ? ` 思考中：${clip(streamingReasoning, Math.max(16, width - 16))}`
+                    : ' 正在生成或执行工具…'}
+                </text>
               </box>
-            )}
+            ) : null}
           </box>
         </scrollbox>
       )}

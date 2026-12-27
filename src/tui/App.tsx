@@ -84,6 +84,11 @@ export function TuiApp(props: TuiAppProps) {
   const [paletteIndex, setPaletteIndex] = useState<number>(0);
   const [slashIndex, setSlashIndex] = useState<number>(0);
   const [spinnerIdx, setSpinnerIdx] = useState<number>(0);
+  const [streamingText, setStreamingText] = useState<string>('');
+  const [streamingReasoning, setStreamingReasoning] = useState<string>('');
+  const streamTextRef = useRef<string>('');
+  const streamReasoningRef = useRef<string>('');
+  const streamFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [tick, setTick] = useState<number>(0);
 
   const [simRunning, setSimRunning] = useState<boolean>(false);
@@ -107,6 +112,63 @@ export function TuiApp(props: TuiAppProps) {
       setTick((n) => n + 1);
     });
   }, [logger]);
+
+  useEffect(() => {
+    const flushNow = () => {
+      if (streamFlushTimerRef.current) {
+        clearTimeout(streamFlushTimerRef.current);
+        streamFlushTimerRef.current = null;
+      }
+      setStreamingText(streamTextRef.current);
+      setStreamingReasoning(streamReasoningRef.current);
+    };
+
+    const scheduleFlush = () => {
+      if (streamFlushTimerRef.current) return;
+      streamFlushTimerRef.current = setTimeout(() => {
+        streamFlushTimerRef.current = null;
+        setStreamingText(streamTextRef.current);
+        setStreamingReasoning(streamReasoningRef.current);
+      }, 32);
+    };
+
+    const unsubscribe = runtime.subscribeStream((event) => {
+      if (event.sessionId !== activeSessionId) return;
+      if (event.type === 'start' || event.type === 'reset') {
+        streamTextRef.current = '';
+        streamReasoningRef.current = '';
+        flushNow();
+        return;
+      }
+      if (event.type === 'text_delta') {
+        streamTextRef.current += event.delta;
+        scheduleFlush();
+        return;
+      }
+      if (event.type === 'reasoning_delta') {
+        streamReasoningRef.current += event.delta;
+        scheduleFlush();
+        return;
+      }
+      if (event.type === 'end') {
+        streamTextRef.current = '';
+        streamReasoningRef.current = '';
+        flushNow();
+      }
+    });
+
+    streamTextRef.current = '';
+    streamReasoningRef.current = '';
+    flushNow();
+
+    return () => {
+      unsubscribe();
+      if (streamFlushTimerRef.current) {
+        clearTimeout(streamFlushTimerRef.current);
+        streamFlushTimerRef.current = null;
+      }
+    };
+  }, [activeSessionId, runtime]);
 
   const handleExit = useCallback(() => {
     onExit?.();
@@ -746,6 +808,8 @@ export function TuiApp(props: TuiAppProps) {
               width={mainWidth}
               scrollRef={chatScrollRef}
               isBusy={snapshot.metadata.status === 'running'}
+              streamingText={streamingText}
+              streamingReasoning={streamingReasoning}
               spinnerFrame={spinnerFrame}
               showSidebar={showSidebar}
               recentLogs={recentLogs}

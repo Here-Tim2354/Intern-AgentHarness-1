@@ -71,7 +71,7 @@ flowchart LR
 
 ### 解析关键规则
 
-1. **思考过程隔离与双协议回传**：`reasoning_content`、`reasoning`、`<think>`、`<thought>` 和 `Thought:` 都会归入 `thought`，保存在内部消息与 `TraceEvent` 中供观测，默认不拼接回后续发给模型的 `content`。`OpenAIAdapter` 默认优先使用 OpenAI Responses API（`apiMode = 'auto'`，固定 `store: false`，多步工具调用原样回传 `reasoningItems` 与 `function_call` / `function_call_output` 配对），仅在上游明确不支持 `/responses` 时自动降级到 Chat Completions 并兼容 DeepSeek `reasoning_content` 字段。
+1. **思考过程隔离与双协议流式回传**：`reasoning_content`、`reasoning`、`<think>`、`<thought>` 和 `Thought:` 都会归入 `thought`，保存在内部消息与 `TraceEvent` 中供观测，默认不拼接回后续发给模型的 `content`。`OpenAIAdapter` 默认优先使用 OpenAI Responses API（`apiMode = 'auto'`，固定 `store: false`，多步工具调用原样回传 `reasoningItems` 与 `function_call` / `function_call_output` 配对），仅在上游明确不支持 `/responses` 时自动降级到 Chat Completions 并兼容 DeepSeek `reasoning_content` 字段。当上层通过 `AgentRuntime.subscribeStream` 订阅流式事件时，主循环自动调用 `llm.stream()`（否则回退 `llm.chat()`），经 `createVisibleTextStreamFilter` 缓冲跨分片 UTF-16 代理对（CJK 扩展 B-I 与 Emoji）并剥离跨分片 `<think>` / `<tool_call>` 标签，遇到工具调用、强打断转向、取消或异常时发出 `reset` 事件清空临时草稿。
 2. **参数容错**：参数字符串为空时解析为 `{}`。JSON 损坏或非对象时不抛异常，写入 `ToolCall.parseError`，交由工具执行层包装为错误 Observation 回传给模型自纠。
 3. **多协议兼容**：优先走 OpenAI 原生 `tool_calls`，并回退支持 `<tool_call>{...}</tool_call>` 和经典 ReAct `Action / Action Input` 文本格式。
 

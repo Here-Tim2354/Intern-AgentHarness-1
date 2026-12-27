@@ -86,8 +86,9 @@ Runtime 在调度 `runCoreLoop` 时，从当前会话的 `SessionMetadata` 提�
 `TraceHub` 负责把 `runCoreLoop`、`runCompactionLoop`、`runMemoryDreamLoop` 以及内置 Hook 产生的 `TraceEvent` 广播给所有订阅者：
 
 1. `runtime.subscribeTrace(sink)` 注册观察者并返回取消订阅函数，支持 CLI 实时打印、测试断言采集与文件落盘并存。
-2. 单个订阅者回调抛错时由 `TraceHub` 内部隔离，不影响其他订阅者和主循环执行。
-3. 构造时传入的 `onTrace` 等价于首条默认订阅。
+2. `runtime.subscribeStream(sink)` 注册流式事件观察者（`start`、`text_delta`、`reasoning_delta`、`reset`、`end`），主循环存在流式订阅时自动切换至 `llm.stream()`，单个订阅者抛错由 Runtime 内部隔离。
+3. 单个订阅者回调抛错时由 `TraceHub` 内部隔离，不影响其他订阅者和主循环执行。
+4. 构造时传入的 `onTrace` 等价于首条默认订阅。
 
 ## 六、两层构造入口
 

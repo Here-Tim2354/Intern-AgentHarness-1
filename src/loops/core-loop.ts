@@ -4,6 +4,7 @@ import type { ToolRegistry } from '../tools/registry.js';
 import { TraceLogger, type TraceSink } from '../trace/logger.js';
 import type {
   AgentRunResult,
+  AgentStreamSink,
   AssistantMessage,
   LLMClient,
   LoopQueueBridge,
@@ -32,6 +33,8 @@ export interface CoreLoopParams {
   hooks?: HookRegistry;
   queues?: LoopQueueBridge;
   onTrace?: TraceSink;
+  /** 可选流式事件回调；配置且 llm.stream 可用时自动启用流式输出 */
+  onStream?: AgentStreamSink;
 }
 
 export function createInitialMessages(systemPrompt = DEFAULT_SYSTEM_PROMPT): Message[] {
@@ -270,14 +273,40 @@ export async function runCoreLoop(params: CoreLoopParams): Promise<AgentRunResul
         });
 
         const llmStart = Date.now();
+        const useStream = Boolean(params.onStream && typeof params.llm.stream === 'function');
+        if (useStream) {
+          params.onStream?.({ type: 'start', sessionId, step });
+        }
         const llmRace = await raceWithPreempt<RawLLMResponse>(
-          (stepSignal) =>
-            params.llm.chat({
+          (stepSignal) => {
+            const req = {
               messages: requestMessages,
               tools: toolDefinitions,
               temperature: params.temperature,
               signal: stepSignal,
-            }),
+            };
+            if (useStream && params.llm.stream) {
+              return params.llm.stream(req, (event) => {
+                if (stepSignal.aborted) return;
+                if (event.type === 'text_delta') {
+                  params.onStream?.({
+                    type: 'text_delta',
+                    sessionId,
+                    step,
+                    delta: event.delta,
+                  });
+                } else {
+                  params.onStream?.({
+                    type: 'reasoning_delta',
+                    sessionId,
+                    step,
+                    delta: event.delta,
+                  });
+                }
+              });
+            }
+            return params.llm.chat(req);
+          },
           {
             externalSignal: params.signal,
             queues: params.queues,
@@ -287,6 +316,9 @@ export async function runCoreLoop(params: CoreLoopParams): Promise<AgentRunResul
         const llmDurationMs = Date.now() - llmStart;
 
         if (llmRace.kind === 'aborted') {
+          if (useStream) {
+            params.onStream?.({ type: 'reset', sessionId, step, reason: 'aborted' });
+          }
           finalStatus = 'aborted';
           lastAnswer = '本次执行已被取消。';
           break outer;
@@ -294,6 +326,9 @@ export async function runCoreLoop(params: CoreLoopParams): Promise<AgentRunResul
 
         // 抢占点 A: LLM 响应期间被新 Steering 强打断（参照 CST-Pilot 干净写入 steered 标记并立刻转向）
         if (llmRace.kind === 'steered') {
+          if (useStream) {
+            params.onStream?.({ type: 'reset', sessionId, step, reason: 'steered' });
+          }
           const steeredAssistant: AssistantMessage = {
             role: 'assistant',
             content: '（已转向新指令）',
@@ -351,6 +386,9 @@ export async function runCoreLoop(params: CoreLoopParams): Promise<AgentRunResul
 
         // 分支 A: 模型给出最终答案
         if (parsed.kind === 'final_answer') {
+          if (useStream) {
+            params.onStream?.({ type: 'end', sessionId, step, status: 'completed' });
+          }
           const assistantMsg: AssistantMessage = {
             role: 'assistant',
             content: parsed.answer,
@@ -390,6 +428,10 @@ export async function runCoreLoop(params: CoreLoopParams): Promise<AgentRunResul
         }
 
         // 分支 B: 模型请求工具调用
+        if (useStream) {
+          params.onStream?.({ type: 'reset', sessionId, step, reason: 'tool_call' });
+          params.onStream?.({ type: 'end', sessionId, step, status: 'tool_call' });
+        }
         const assistantActionMsg: AssistantMessage = {
           role: 'assistant',
           content: parsed.content ?? null,
@@ -637,6 +679,9 @@ export async function runCoreLoop(params: CoreLoopParams): Promise<AgentRunResul
     };
   } catch (err) {
     const errorMessage = err instanceof Error ? err.message : String(err);
+    if (params.onStream) {
+      params.onStream({ type: 'reset', sessionId, step: executedSteps, reason: 'error' });
+    }
     logger.record(sessionId, executedSteps, 'error', { message: errorMessage });
 
     await hookRunner.runAgentEnd({

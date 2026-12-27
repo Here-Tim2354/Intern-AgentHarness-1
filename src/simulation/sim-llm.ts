@@ -1,4 +1,11 @@
-import type { LLMChatRequest, LLMClient, Message, RawLLMResponse } from '../types/index.js';
+import { createVisibleTextStreamFilter, splitIntoCodePointChunks } from '../llm/stream.js';
+import type {
+  LLMChatRequest,
+  LLMClient,
+  LLMStreamEvent,
+  Message,
+  RawLLMResponse,
+} from '../types/index.js';
 
 export interface SimulationLLMOptions {
   /** 模拟单次模型响应延迟（毫秒），默认 25ms；支持 AbortSignal 即时中断 */
@@ -135,6 +142,33 @@ export class SimulationLLMClient implements LLMClient {
 
     // 3. 主对话循环请求
     return this.handleCoreChat(request, toolNames);
+  }
+
+  async stream(
+    request: LLMChatRequest,
+    onEvent: (event: LLMStreamEvent) => void,
+  ): Promise<RawLLMResponse> {
+    const response = await this.chat(request);
+    const filter = createVisibleTextStreamFilter(onEvent);
+    const chunkDelayMs =
+      this.latencyMs > 0 ? Math.max(4, Math.min(20, Math.round(this.latencyMs / 8))) : 0;
+
+    if (response.reasoning) {
+      for (const piece of splitIntoCodePointChunks(response.reasoning, 4)) {
+        await waitWithSignal(0, request.signal);
+        filter.pushReasoning(piece);
+      }
+    }
+
+    if (response.content && response.toolCalls.length === 0) {
+      for (const piece of splitIntoCodePointChunks(response.content, 3)) {
+        await waitWithSignal(chunkDelayMs, request.signal);
+        filter.pushText(piece);
+      }
+    }
+
+    filter.flush();
+    return response;
   }
 
   private handleMemoryDream(request: LLMChatRequest): RawLLMResponse {

@@ -7,11 +7,14 @@ import type {
   LLMChatRequest,
   LLMClient,
   LLMProtocolApi,
+  LLMStreamEvent,
   Message,
   RawLLMResponse,
   RawLLMToolCall,
+  TokenUsage,
   ToolDefinition,
 } from '../types/index.js';
+import { createVisibleTextStreamFilter } from './stream.js';
 
 export type ReasoningEffort = 'off' | 'low' | 'medium' | 'high' | 'max';
 
@@ -501,6 +504,305 @@ export class OpenAIAdapter implements LLMClient {
       }
       throw err;
     }
+  }
+
+  async stream(
+    request: LLMChatRequest,
+    onEvent: (event: LLMStreamEvent) => void,
+  ): Promise<RawLLMResponse> {
+    if (this.apiMode === 'chat_completions') {
+      return this.streamViaChatCompletions(request, onEvent);
+    }
+    if (this.apiMode === 'responses') {
+      return this.streamViaResponses(request, onEvent);
+    }
+    if (this.responsesUnsupported) {
+      return this.streamViaChatCompletions(request, onEvent);
+    }
+
+    let emittedAny = false;
+    const trackingOnEvent = (event: LLMStreamEvent) => {
+      emittedAny = true;
+      onEvent(event);
+    };
+
+    try {
+      return await this.streamViaResponses(request, trackingOnEvent);
+    } catch (err) {
+      if (!emittedAny && isResponsesUnsupportedError(err)) {
+        this.responsesUnsupported = true;
+        return this.streamViaChatCompletions(request, onEvent);
+      }
+      throw err;
+    }
+  }
+
+  private async streamViaResponses(
+    request: LLMChatRequest,
+    onEvent: (event: LLMStreamEvent) => void,
+  ): Promise<RawLLMResponse> {
+    const payload = {
+      ...buildResponsesPayload(request, {
+        model: this.model,
+        reasoningEffort: this.reasoningEffort,
+        isDeepSeek: this.isDeepSeek,
+      }),
+      stream: true,
+    };
+
+    const eventStream = (await this.client.responses.create(
+      payload as unknown as Parameters<OpenAI['responses']['create']>[0],
+      { signal: request.signal },
+    )) as unknown as AsyncIterable<Record<string, unknown>>;
+
+    const filter = createVisibleTextStreamFilter(onEvent);
+    const textParts: string[] = [];
+    const reasoningParts: string[] = [];
+    const outputItems: Record<string, unknown>[] = [];
+    const fnCallByItemId = new Map<string, { callId: string; name: string; args: string }>();
+    let completedResponse: unknown;
+
+    for await (const event of eventStream) {
+      const eventType = typeof event.type === 'string' ? event.type : '';
+
+      if (eventType === 'response.output_text.delta' && typeof event.delta === 'string') {
+        textParts.push(event.delta);
+        filter.pushText(event.delta);
+        continue;
+      }
+
+      if (
+        (eventType === 'response.reasoning_summary_text.delta' ||
+          eventType === 'response.reasoning_text.delta') &&
+        typeof event.delta === 'string'
+      ) {
+        reasoningParts.push(event.delta);
+        filter.pushReasoning(event.delta);
+        continue;
+      }
+
+      if (
+        eventType === 'response.output_item.added' &&
+        typeof event.item === 'object' &&
+        event.item
+      ) {
+        const item = event.item as Record<string, unknown>;
+        if (item.type === 'function_call') {
+          const itemId = typeof item.id === 'string' ? item.id : '';
+          fnCallByItemId.set(itemId, {
+            callId: typeof item.call_id === 'string' && item.call_id ? item.call_id : itemId,
+            name: typeof item.name === 'string' ? item.name : '',
+            args: typeof item.arguments === 'string' ? item.arguments : '',
+          });
+        }
+        continue;
+      }
+
+      if (
+        eventType === 'response.function_call_arguments.delta' &&
+        typeof event.delta === 'string'
+      ) {
+        const itemId = typeof event.item_id === 'string' ? event.item_id : '';
+        const existing = fnCallByItemId.get(itemId);
+        if (existing) {
+          existing.args += event.delta;
+        }
+        continue;
+      }
+
+      if (
+        eventType === 'response.output_item.done' &&
+        typeof event.item === 'object' &&
+        event.item
+      ) {
+        outputItems.push(event.item as Record<string, unknown>);
+        continue;
+      }
+
+      if (eventType === 'response.completed' && event.response) {
+        completedResponse = event.response;
+      }
+    }
+
+    filter.flush();
+
+    if (completedResponse) {
+      const parsed = parseResponsesApiResult(completedResponse);
+      if (parsed.content || parsed.toolCalls.length > 0 || parsed.reasoningItems?.length) {
+        return parsed;
+      }
+    }
+
+    if (outputItems.length > 0) {
+      return parseResponsesApiResult({
+        model: this.model,
+        status: 'completed',
+        output: outputItems,
+      });
+    }
+
+    const toolCalls: RawLLMToolCall[] = Array.from(fnCallByItemId.values()).map((tc) => ({
+      id: tc.callId,
+      name: tc.name,
+      arguments: tc.args || '{}',
+    }));
+    return {
+      content: textParts.length > 0 ? textParts.join('') : null,
+      reasoning: reasoningParts.length > 0 ? reasoningParts.join('') : null,
+      toolCalls,
+      finishReason: 'completed',
+      model: this.model,
+      api: 'responses',
+    };
+  }
+
+  private async streamViaChatCompletions(
+    request: LLMChatRequest,
+    onEvent: (event: LLMStreamEvent) => void,
+  ): Promise<RawLLMResponse> {
+    const tools = toChatCompletionTools(request.tools);
+    const thinkingEnabled = Boolean(this.reasoningEffort && this.reasoningEffort !== 'off');
+    const requireReasoningContent =
+      this.isDeepSeek && (thinkingEnabled || this.model.toLowerCase().includes('reasoner'));
+
+    const body: Record<string, unknown> = {
+      model: this.model,
+      messages: toChatCompletionMessages(request.messages, requireReasoningContent),
+      stream: true,
+      stream_options: { include_usage: true },
+    };
+
+    if (tools.length > 0) {
+      body.tools = tools;
+      body.tool_choice = 'auto';
+    }
+    if (request.temperature !== undefined && !requireReasoningContent) {
+      body.temperature = request.temperature;
+    }
+    if (this.isDeepSeek) {
+      if (thinkingEnabled) {
+        body.thinking = { type: 'enabled' };
+        body.reasoning_effort = this.reasoningEffort;
+      } else if (this.reasoningEffort === 'off') {
+        body.thinking = { type: 'disabled' };
+      }
+    } else if (thinkingEnabled) {
+      body.reasoning_effort = this.reasoningEffort;
+    }
+
+    let chunkStream: AsyncIterable<Record<string, unknown>>;
+    try {
+      chunkStream = (await this.client.chat.completions.create(
+        body as unknown as Parameters<OpenAI['chat']['completions']['create']>[0],
+        { signal: request.signal },
+      )) as unknown as AsyncIterable<Record<string, unknown>>;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message.toLowerCase() : '';
+      if (msg.includes('stream_options')) {
+        delete body.stream_options;
+        chunkStream = (await this.client.chat.completions.create(
+          body as unknown as Parameters<OpenAI['chat']['completions']['create']>[0],
+          { signal: request.signal },
+        )) as unknown as AsyncIterable<Record<string, unknown>>;
+      } else {
+        throw err;
+      }
+    }
+
+    const filter = createVisibleTextStreamFilter(onEvent);
+    const contentParts: string[] = [];
+    const reasoningParts: string[] = [];
+    const toolMap = new Map<number, { id: string; name: string; arguments: string }>();
+    let finishReason: string | null = null;
+    let model = this.model;
+    let usage: TokenUsage | undefined;
+
+    for await (const chunk of chunkStream) {
+      if (typeof chunk.model === 'string') {
+        model = chunk.model;
+      }
+      if (typeof chunk.usage === 'object' && chunk.usage !== null) {
+        const u = chunk.usage as Record<string, unknown>;
+        usage = {
+          promptTokens: typeof u.prompt_tokens === 'number' ? u.prompt_tokens : undefined,
+          completionTokens:
+            typeof u.completion_tokens === 'number' ? u.completion_tokens : undefined,
+          totalTokens: typeof u.total_tokens === 'number' ? u.total_tokens : undefined,
+        };
+      }
+
+      const choices = Array.isArray(chunk.choices) ? chunk.choices : [];
+      const choice = choices[0] as Record<string, unknown> | undefined;
+      if (!choice) continue;
+
+      if (typeof choice.finish_reason === 'string') {
+        finishReason = choice.finish_reason;
+      }
+
+      const delta =
+        typeof choice.delta === 'object' && choice.delta !== null
+          ? (choice.delta as Record<string, unknown>)
+          : undefined;
+      if (!delta) continue;
+
+      const reasoningDelta =
+        typeof delta.reasoning_content === 'string'
+          ? delta.reasoning_content
+          : typeof delta.reasoning === 'string'
+            ? delta.reasoning
+            : '';
+      if (reasoningDelta) {
+        reasoningParts.push(reasoningDelta);
+        filter.pushReasoning(reasoningDelta);
+      }
+
+      if (typeof delta.content === 'string' && delta.content) {
+        contentParts.push(delta.content);
+        filter.pushText(delta.content);
+      }
+
+      if (Array.isArray(delta.tool_calls)) {
+        for (const rawTc of delta.tool_calls) {
+          if (typeof rawTc !== 'object' || rawTc === null) continue;
+          const tc = rawTc as Record<string, unknown>;
+          const index = typeof tc.index === 'number' ? tc.index : toolMap.size;
+          const entry = toolMap.get(index) ?? { id: '', name: '', arguments: '' };
+          if (typeof tc.id === 'string' && tc.id) {
+            entry.id = tc.id;
+          }
+          if (typeof tc.function === 'object' && tc.function !== null) {
+            const fn = tc.function as Record<string, unknown>;
+            if (typeof fn.name === 'string' && fn.name) {
+              entry.name += fn.name;
+            }
+            if (typeof fn.arguments === 'string' && fn.arguments) {
+              entry.arguments += fn.arguments;
+            }
+          }
+          toolMap.set(index, entry);
+        }
+      }
+    }
+
+    filter.flush();
+
+    const toolCalls: RawLLMToolCall[] = Array.from(toolMap.entries())
+      .sort(([a], [b]) => a - b)
+      .map(([, tc]) => ({
+        id: tc.id,
+        name: tc.name,
+        arguments: tc.arguments || '{}',
+      }));
+
+    return {
+      content: contentParts.length > 0 ? contentParts.join('') : null,
+      reasoning: reasoningParts.length > 0 ? reasoningParts.join('') : null,
+      toolCalls,
+      finishReason,
+      model,
+      api: 'chat_completions',
+      usage,
+    };
   }
 
   private async chatViaResponses(request: LLMChatRequest): Promise<RawLLMResponse> {
