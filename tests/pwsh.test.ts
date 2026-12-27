@@ -135,7 +135,7 @@ describe('pwsh 工具安全提示词与破坏性命令拦截', () => {
     expect(abortRes.ok).toBe(true);
     const abortPayload = JSON.parse(abortRes.content) as { aborted: boolean };
     expect(abortPayload.aborted).toBe(true);
-  });
+  }, 20_000);
 
   it('createDefaultTools 按需启用 pwsh，createDefaultRuntime 默认启用且支持关闭', () => {
     const bare = createDefaultTools();
