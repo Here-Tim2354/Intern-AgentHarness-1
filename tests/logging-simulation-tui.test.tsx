@@ -213,4 +213,85 @@ describe('Ink TUI 页面渲染校验', () => {
       logger.close();
     }
   });
+
+  it('宽屏渲染右侧 Inspector 侧栏、命令面板浮层，窄屏自动回退为单栏底部日志条', async () => {
+    const { runtime, todoStore, memoryStore, sessionStore, logger } = createDefaultRuntime({
+      llm: new SimulationLLMClient({ latencyMs: 1 }),
+      weatherProvider: new MockWeatherProvider(),
+    });
+
+    try {
+      runtime.createSession({ id: 'win-1', userId: 'tim', title: '主窗口' });
+      await runtime.chat('win-1', '帮我查广州天气并记一条带伞待办');
+      await runtime.chat('win-1', '记住我的偏好：用 pnpm 管理依赖');
+
+      const renderFrame = async (columns: number, rows: number, initialPaletteOpen = false) => {
+        const out = new PassThrough() as PassThrough & {
+          columns: number;
+          rows: number;
+          isTTY: boolean;
+        };
+        out.columns = columns;
+        out.rows = rows;
+        out.isTTY = true;
+
+        let captured = '';
+        out.on('data', (chunk) => {
+          captured += chunk.toString('utf8');
+        });
+
+        const stdin = new PassThrough() as PassThrough & {
+          isTTY: boolean;
+          setRawMode: (mode: boolean) => void;
+          ref: () => void;
+          unref: () => void;
+        };
+        stdin.isTTY = true;
+        stdin.setRawMode = () => {};
+        stdin.ref = () => {};
+        stdin.unref = () => {};
+
+        const instance = render(
+          <TuiApp
+            runtime={runtime}
+            todoStore={todoStore}
+            memoryStore={memoryStore}
+            sessionStore={sessionStore}
+            logger={logger}
+            initialSessionId="win-1"
+            mode="sim"
+            dbPath=":memory:"
+            dreamIntervalMin={30}
+            initialPaletteOpen={initialPaletteOpen}
+          />,
+          {
+            stdout: out as unknown as NodeJS.WriteStream,
+            stdin: stdin as unknown as NodeJS.ReadStream,
+          },
+        );
+        await new Promise<void>((r) => setTimeout(r, 80));
+        instance.unmount();
+        return stripAnsi(captured);
+      };
+
+      const wide = await renderFrame(120, 32, false);
+      expect(wide).toContain('待办');
+      expect(wide).toContain('记忆');
+      expect(wide).toContain('Ctrl+P 命令');
+      expect(wide).toContain('Ctrl+B 侧栏');
+
+      const palette = await renderFrame(120, 32, true);
+      expect(palette).toContain('命令面板');
+      expect(palette).toContain('新建会话');
+      expect(palette).toContain('切到日志视图');
+      expect(palette).toContain('1/16');
+
+      const narrow = await renderFrame(80, 24, false);
+      expect(narrow).toContain('实时运行日志');
+      expect(narrow).toContain('IDLE');
+    } finally {
+      runtime.dispose();
+      logger.close();
+    }
+  });
 });

@@ -1,4 +1,4 @@
-import { Box, Text, useApp, useInput, useStdout } from 'ink';
+import { Box, Text, useApp, useInput, usePaste, useWindowSize } from 'ink';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { StructuredLogger } from '../logging/logger.js';
 import { isValidLogLevel } from '../logging/sinks.js';
@@ -14,19 +14,17 @@ import type {
   LogLevel,
   MemoryStatus,
   MemoryStore,
-  Message,
   SessionTranscriptStore,
 } from '../types/index.js';
+import { type CommandItem, filterCommands, TABS, type TuiTab } from './commands.js';
+import { CommandPalette } from './components/CommandPalette.js';
+import { Sidebar } from './components/Sidebar.js';
+import { SlashMenu } from './components/SlashMenu.js';
+import { ChatView, LogsView, MemoryView, SessionsView, SimView } from './components/Views.js';
+import { buildChatBlocks, clip, displayWidth } from './text-utils.js';
+import { RAIL_BORDER, SPINNER_FRAMES, sessionStatusColor, THEME } from './theme.js';
 
-export type TuiTab = 'chat' | 'logs' | 'sessions' | 'memory' | 'sim';
-
-const TABS: ReadonlyArray<{ id: TuiTab; label: string }> = [
-  { id: 'chat', label: '1 对话' },
-  { id: 'logs', label: '2 日志' },
-  { id: 'sessions', label: '3 会话' },
-  { id: 'memory', label: '4 记忆' },
-  { id: 'sim', label: '5 压测' },
-];
+export type { TuiTab } from './commands.js';
 
 export interface TuiAppProps {
   runtime: AgentRuntime;
@@ -41,86 +39,8 @@ export interface TuiAppProps {
   logFile?: string;
   projectPath?: string;
   dreamIntervalMin: number;
+  initialPaletteOpen?: boolean;
   onExit?: () => void;
-}
-
-function charDisplayWidth(ch: string): number {
-  const code = ch.codePointAt(0) ?? 0;
-  if (
-    (code >= 0x1100 && code <= 0x115f) ||
-    (code >= 0x2e80 && code <= 0xa4cf) ||
-    (code >= 0xac00 && code <= 0xd7a3) ||
-    (code >= 0xf900 && code <= 0xfaff) ||
-    (code >= 0xfe10 && code <= 0xfe6f) ||
-    (code >= 0xff00 && code <= 0xff60)
-  ) {
-    return 2;
-  }
-  return 1;
-}
-
-function clip(text: string, maxCols: number): string {
-  const clean = text.replace(/\s+/g, ' ').trim();
-  let width = 0;
-  let result = '';
-  for (const ch of clean) {
-    const w = charDisplayWidth(ch);
-    if (width + w > Math.max(2, maxCols - 1)) {
-      return `${result}…`;
-    }
-    result += ch;
-    width += w;
-  }
-  return result;
-}
-
-function levelColor(level: LogLevel): 'gray' | 'cyan' | 'yellow' | 'red' {
-  switch (level) {
-    case 'debug':
-      return 'gray';
-    case 'info':
-      return 'cyan';
-    case 'warn':
-      return 'yellow';
-    case 'error':
-      return 'red';
-  }
-}
-
-function renderProgressBar(done: number, total: number, width = 24): string {
-  const ratio = total > 0 ? Math.min(1, done / total) : 0;
-  const filled = Math.round(ratio * width);
-  return `${'█'.repeat(filled)}${'░'.repeat(Math.max(0, width - filled))}`;
-}
-
-function formatMessageRow(
-  msg: Message,
-  maxWidth: number,
-): { roleLabel: string; text: string; muted: boolean } {
-  if (msg.role === 'user') {
-    return { roleLabel: '你', text: clip(msg.content, maxWidth), muted: false };
-  }
-  if (msg.role === 'assistant') {
-    if (msg.toolCalls?.length) {
-      const names = msg.toolCalls.map((c) => `${c.name}(${clip(c.rawArguments, 40)})`).join(', ');
-      return { roleLabel: '调用', text: clip(names, maxWidth), muted: true };
-    }
-    const prefix = msg.steered ? '[转向] ' : '';
-    return {
-      roleLabel: 'Agent',
-      text: clip(`${prefix}${msg.content ?? ''}`, maxWidth),
-      muted: false,
-    };
-  }
-  if (msg.role === 'tool') {
-    const tag = msg.isError ? 'ERR' : 'OK';
-    return {
-      roleLabel: '工具',
-      text: clip(`[${msg.toolName}:${tag}] ${msg.content}`, maxWidth),
-      muted: true,
-    };
-  }
-  return { roleLabel: '系统', text: clip(msg.content, maxWidth), muted: true };
 }
 
 export function TuiApp(props: TuiAppProps) {
@@ -137,24 +57,30 @@ export function TuiApp(props: TuiAppProps) {
     logFile,
     projectPath,
     dreamIntervalMin,
+    initialPaletteOpen = false,
     onExit,
   } = props;
 
   const { exit } = useApp();
-  const { stdout } = useStdout();
-  const stdoutCols =
-    stdout && 'columns' in stdout && typeof stdout.columns === 'number' ? stdout.columns : 100;
-  const termWidth = Math.max(72, stdoutCols - 2);
-  const divider = '─'.repeat(termWidth);
+  const windowSize = useWindowSize();
+  const termWidth = Math.max(68, windowSize.columns || 100);
+  const termHeight = Math.max(20, windowSize.rows || 30);
 
   const [activeTab, setActiveTab] = useState<TuiTab>('chat');
   const [activeSessionId, setActiveSessionId] = useState<string>(initialSessionId);
   const [inputValue, setInputValue] = useState<string>('');
   const [history, setHistory] = useState<string[]>([]);
   const [historyCursor, setHistoryCursor] = useState<number>(-1);
-  const [notice, setNotice] = useState<string>('输入消息开始对话，Tab 切页，/help 查看指令');
+  const [notice, setNotice] = useState<string>('');
   const [logFilter, setLogFilter] = useState<LogLevel | 'all'>('all');
   const [memFilter, setMemFilter] = useState<MemoryStatus | 'all'>('active');
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(true);
+  const [paletteOpen, setPaletteOpen] = useState<boolean>(initialPaletteOpen);
+  const [paletteQuery, setPaletteQuery] = useState<string>('');
+  const [paletteIndex, setPaletteIndex] = useState<number>(0);
+  const [slashIndex, setSlashIndex] = useState<number>(0);
+  const [scrollOffset, setScrollOffset] = useState<number>(0);
+  const [spinnerIdx, setSpinnerIdx] = useState<number>(0);
   const [tick, setTick] = useState<number>(0);
 
   const [simRunning, setSimRunning] = useState<boolean>(false);
@@ -167,9 +93,7 @@ export function TuiApp(props: TuiAppProps) {
 
   useEffect(() => {
     const sink = logger.getMemorySink();
-    if (!sink) {
-      return undefined;
-    }
+    if (!sink) return undefined;
     return sink.subscribe(() => {
       setTick((n) => n + 1);
     });
@@ -208,7 +132,7 @@ export function TuiApp(props: TuiAppProps) {
         });
         setSimReport(report);
         setNotice(
-          `压测完成：${report.completedTurns}/${report.totalTurns} 轮，耗时 ${report.durationMs}ms，一致性=${report.consistencyOk ? 'OK' : 'FAIL'}`,
+          `压测完成：${report.completedTurns}/${report.totalTurns} 轮，耗时 ${report.durationMs}ms，一致性 ${report.consistencyOk ? 'OK' : 'FAIL'}`,
         );
       } catch (err) {
         setNotice(`压测失败：${err instanceof Error ? err.message : String(err)}`);
@@ -223,22 +147,27 @@ export function TuiApp(props: TuiAppProps) {
   const handleSubmit = useCallback(
     async (raw: string) => {
       const line = raw.trim();
-      if (!line) {
-        return;
-      }
+      if (!line) return;
 
       setHistory((prev) => [...prev.slice(-49), line]);
       setHistoryCursor(-1);
       setInputValue('');
+      setSlashIndex(0);
 
       if (line === '/exit' || line === '/quit') {
         handleExit();
         return;
       }
 
+      if (line === '/sidebar') {
+        setSidebarOpen((v) => !v);
+        setNotice('已切换右侧状态栏');
+        return;
+      }
+
       if (line === '/help') {
         setNotice(
-          '指令：/new /switch <id> /sessions /todos /memories [状态] /dream /compact /logs [级别] /sim [会话 轮次] /steer <词> /abort /close /delete <id> /exit',
+          'Ctrl+P 命令面板 · Ctrl+B 侧栏 · Tab 切页 · PgUp/PgDn 滚动 · !文本 强打断 · /abort 取消',
         );
         return;
       }
@@ -248,17 +177,20 @@ export function TuiApp(props: TuiAppProps) {
         const byNum = Number(arg);
         if (byNum >= 1 && byNum <= TABS.length) {
           setActiveTab(TABS[byNum - 1]!.id);
+          setScrollOffset(0);
           return;
         }
         const matched = TABS.find((t) => t.id === arg);
         if (matched) {
           setActiveTab(matched.id);
+          setScrollOffset(0);
         }
         return;
       }
 
       if (line === '/sessions' || line === '/todos') {
         setActiveTab('sessions');
+        setScrollOffset(0);
         setNotice('已切至会话与待办视图');
         refresh();
         return;
@@ -270,6 +202,7 @@ export function TuiApp(props: TuiAppProps) {
           setMemFilter(arg);
         }
         setActiveTab('memory');
+        setScrollOffset(0);
         setNotice('已切至记忆视图');
         refresh();
         return;
@@ -281,10 +214,13 @@ export function TuiApp(props: TuiAppProps) {
           setLogFilter('all');
         } else if (isValidLogLevel(arg)) {
           setLogFilter(arg);
-          logger.setMinLevel(arg === 'debug' ? 'debug' : logger.getMinLevel());
+          if (arg === 'debug') {
+            logger.setMinLevel('debug');
+          }
         }
         setActiveTab('logs');
-        setNotice(`已切至日志视图（筛选：${arg || logFilter}）`);
+        setScrollOffset(0);
+        setNotice(`日志筛选：${arg || logFilter}`);
         refresh();
         return;
       }
@@ -311,8 +247,9 @@ export function TuiApp(props: TuiAppProps) {
           });
           setActiveSessionId(created.id);
           setActiveTab('chat');
+          setScrollOffset(0);
           logger.info('tui', `创建并切换至新会话 ${created.id}`, { sessionId: created.id });
-          setNotice(`已创建并切换至 ${created.id}（${created.title}）`);
+          setNotice(`已创建会话 ${created.id}（${created.title}）`);
         } catch (err) {
           setNotice(err instanceof Error ? err.message : String(err));
         }
@@ -330,7 +267,8 @@ export function TuiApp(props: TuiAppProps) {
           const snap = runtime.getSession(targetId);
           setActiveSessionId(snap.metadata.id);
           setActiveTab('chat');
-          setNotice(`已切换至会话 ${snap.metadata.id}（${snap.metadata.status}）`);
+          setScrollOffset(0);
+          setNotice(`已切换至 ${snap.metadata.id}（${snap.metadata.status}）`);
         } catch (err) {
           setNotice(err instanceof Error ? err.message : String(err));
         }
@@ -340,7 +278,7 @@ export function TuiApp(props: TuiAppProps) {
 
       if (line === '/abort') {
         const ok = runtime.abortSession(activeSessionId);
-        setNotice(ok ? `已中止会话 ${activeSessionId} 当前任务` : '当前会话空闲，无需中止');
+        setNotice(ok ? `已取消会话 ${activeSessionId} 当前任务` : '当前会话空闲');
         refresh();
         return;
       }
@@ -350,7 +288,7 @@ export function TuiApp(props: TuiAppProps) {
           const res = await runtime.compactSession(activeSessionId);
           setNotice(
             res.compacted
-              ? `压缩完成：折叠 ${res.compactedTurnCount} 轮（降级=${res.usedFallback}）`
+              ? `压缩完成：折叠 ${res.compactedTurnCount} 轮（降级 ${res.usedFallback ? '是' : '否'}）`
               : '当前历史较短，无需压缩',
           );
         } catch (err) {
@@ -368,7 +306,7 @@ export function TuiApp(props: TuiAppProps) {
             userId: snap.metadata.userId,
             projectPath: snap.metadata.projectPath,
           });
-          setNotice(`整理完成（${res.status}，${res.steps} 步）：${clip(res.summary, 60)}`);
+          setNotice(`整理完成（${res.status}，${res.steps} 步）：${clip(res.summary, 48)}`);
         } catch (err) {
           setNotice(err instanceof Error ? err.message : String(err));
         }
@@ -396,16 +334,13 @@ export function TuiApp(props: TuiAppProps) {
         }
         try {
           runtime.deleteSession(targetId);
-          let nextActive = activeSessionId;
           if (targetId === activeSessionId) {
             const remaining = runtime.listSessions();
-            if (remaining[0]) {
-              nextActive = remaining[0].metadata.id;
-            } else {
-              const created = runtime.createSession({ title: '默认窗口', projectPath });
-              nextActive = created.id;
-            }
+            const nextActive = remaining[0]
+              ? remaining[0].metadata.id
+              : runtime.createSession({ title: '默认窗口', projectPath }).id;
             setActiveSessionId(nextActive);
+            setScrollOffset(0);
           }
           setNotice(`已删除会话 ${targetId}`);
         } catch (err) {
@@ -415,7 +350,7 @@ export function TuiApp(props: TuiAppProps) {
         return;
       }
 
-      // 对话提交：支持 !前缀 或 /steer 触发强打断 Steering，运行中普通文本自动排队 Follow-up
+      // 支持 !前缀 或 /steer 强打断 Steering，运行中普通输入排队 Follow-up
       let text = line;
       let delivery: 'queue' | 'steer' = 'queue';
       if (line.startsWith('/steer ')) {
@@ -426,16 +361,16 @@ export function TuiApp(props: TuiAppProps) {
         delivery = 'steer';
       }
 
-      if (!text) {
-        return;
-      }
+      if (!text) return;
 
       try {
         const submitted = runtime.submit(activeSessionId, text, delivery);
+        setActiveTab('chat');
+        setScrollOffset(0);
         if (submitted.disposition === 'steered') {
-          setNotice(`已发送强打断 Steering：${clip(text, 40)}`);
+          setNotice(`已发送强打断 Steering：${clip(text, 36)}`);
         } else if (submitted.disposition === 'queued') {
-          setNotice(`已入队等待当前轮结束：${clip(text, 40)}`);
+          setNotice(`已入队等待当前轮结束：${clip(text, 36)}`);
         } else {
           setNotice('正在处理…');
         }
@@ -460,34 +395,164 @@ export function TuiApp(props: TuiAppProps) {
     [activeSessionId, handleExit, logFilter, logger, projectPath, refresh, runSimAction, runtime],
   );
 
+  const runCommandItem = useCallback(
+    (item: CommandItem) => {
+      setPaletteOpen(false);
+      setPaletteQuery('');
+      setPaletteIndex(0);
+      if (item.mode === 'insert') {
+        setInputValue(item.slash);
+        setSlashIndex(0);
+        return;
+      }
+      void handleSubmit(item.slash);
+    },
+    [handleSubmit],
+  );
+
+  const paletteItems = useMemo(() => filterCommands(paletteQuery), [paletteQuery]);
+  const slashMatches = useMemo(() => {
+    if (paletteOpen || !inputValue.startsWith('/') || inputValue.includes(' ')) {
+      return [];
+    }
+    return filterCommands(inputValue);
+  }, [inputValue, paletteOpen]);
+
+  usePaste((text) => {
+    const cleaned = text.replace(/\r\n/g, ' ').replace(/[\r\n]/g, ' ');
+    if (paletteOpen) {
+      setPaletteQuery((prev) => prev + cleaned);
+      setPaletteIndex(0);
+    } else {
+      setInputValue((prev) => prev + cleaned);
+    }
+  });
+
   useInput((input, key) => {
     if (key.ctrl && input === 'c') {
       handleExit();
       return;
     }
-    if (key.tab) {
-      const idx = TABS.findIndex((t) => t.id === activeTab);
-      const delta = key.shift ? -1 : 1;
-      const next = TABS[(idx + delta + TABS.length) % TABS.length]!;
-      setActiveTab(next.id);
+
+    if (key.ctrl && input === 'p') {
+      setPaletteOpen((open) => {
+        if (!open) {
+          setPaletteQuery('');
+          setPaletteIndex(0);
+        }
+        return !open;
+      });
       return;
     }
+
+    if (key.ctrl && input === 'b') {
+      setSidebarOpen((v) => !v);
+      return;
+    }
+
+    if (paletteOpen) {
+      if (key.escape) {
+        setPaletteOpen(false);
+        return;
+      }
+      if (key.upArrow) {
+        setPaletteIndex((i) =>
+          paletteItems.length === 0 ? 0 : (i - 1 + paletteItems.length) % paletteItems.length,
+        );
+        return;
+      }
+      if (key.downArrow) {
+        setPaletteIndex((i) => (paletteItems.length === 0 ? 0 : (i + 1) % paletteItems.length));
+        return;
+      }
+      if (key.return) {
+        const picked = paletteItems[paletteIndex];
+        if (picked) runCommandItem(picked);
+        return;
+      }
+      if (key.backspace || key.delete) {
+        setPaletteQuery((prev) => prev.slice(0, -1));
+        setPaletteIndex(0);
+        return;
+      }
+      if (!key.ctrl && !key.meta && input) {
+        setPaletteQuery((prev) => prev + input);
+        setPaletteIndex(0);
+      }
+      return;
+    }
+
+    if (key.escape) {
+      if (inputValue) {
+        setInputValue('');
+        setSlashIndex(0);
+      }
+      return;
+    }
+
+    if (key.pageUp || (key.ctrl && input === 'u')) {
+      setScrollOffset((prev) => prev + 3);
+      return;
+    }
+    if (key.pageDown || (key.ctrl && input === 'd')) {
+      setScrollOffset((prev) => Math.max(0, prev - 3));
+      return;
+    }
+
+    if (key.tab) {
+      if (slashMatches.length > 0 && !key.shift) {
+        const picked = slashMatches[slashIndex] ?? slashMatches[0];
+        if (picked) {
+          setInputValue(picked.slash);
+          setSlashIndex(0);
+        }
+        return;
+      }
+      const idx = TABS.findIndex((t) => t.id === activeTab);
+      const delta = key.shift ? -1 : 1;
+      setActiveTab(TABS[(idx + delta + TABS.length) % TABS.length]!.id);
+      setScrollOffset(0);
+      return;
+    }
+
     if (key.return) {
+      if (slashMatches.length > 0 && inputValue !== slashMatches[slashIndex]?.slash.trim()) {
+        const exact = slashMatches.find((c) => c.slash.trim() === inputValue.trim());
+        if (!exact) {
+          const picked = slashMatches[slashIndex];
+          if (picked) {
+            runCommandItem(picked);
+            return;
+          }
+        }
+      }
       void handleSubmit(inputValue);
       return;
     }
+
     if (key.backspace || key.delete) {
       setInputValue((prev) => prev.slice(0, -1));
+      setSlashIndex(0);
       return;
     }
+
     if (key.upArrow) {
+      if (slashMatches.length > 0) {
+        setSlashIndex((i) => (i - 1 + slashMatches.length) % slashMatches.length);
+        return;
+      }
       if (history.length === 0) return;
       const nextCursor = historyCursor === -1 ? history.length - 1 : Math.max(0, historyCursor - 1);
       setHistoryCursor(nextCursor);
       setInputValue(history[nextCursor] ?? '');
       return;
     }
+
     if (key.downArrow) {
+      if (slashMatches.length > 0) {
+        setSlashIndex((i) => (i + 1) % slashMatches.length);
+        return;
+      }
       if (historyCursor === -1) return;
       const nextCursor = historyCursor + 1;
       if (nextCursor >= history.length) {
@@ -499,12 +564,14 @@ export function TuiApp(props: TuiAppProps) {
       }
       return;
     }
-    if (!key.ctrl && !key.meta && !key.escape && input) {
+
+    if (!key.ctrl && !key.meta && input) {
       setInputValue((prev) => prev + input);
+      setSlashIndex(0);
     }
   });
 
-  // 实时派生视图数据（均取自真实 Runtime / Store / Logger 状态）
+  // 实时派生视图状态
   const snapshot = useMemo(() => {
     void tick;
     return runtime.getSession(activeSessionId);
@@ -515,13 +582,34 @@ export function TuiApp(props: TuiAppProps) {
     return runtime.listSessions();
   }, [runtime, tick]);
 
-  const chatMessages = useMemo(() => {
+  const isBusy = snapshot.metadata.status === 'running' || simRunning;
+
+  useEffect(() => {
+    if (!isBusy) return undefined;
+    const timer = setInterval(() => {
+      setSpinnerIdx((n) => (n + 1) % SPINNER_FRAMES.length);
+    }, 90);
+    timer.unref?.();
+    return () => clearInterval(timer);
+  }, [isBusy]);
+
+  const spinnerFrame = SPINNER_FRAMES[spinnerIdx] ?? '⠋';
+
+  const canShowSidebar = termWidth >= 96;
+  const showSidebar = canShowSidebar && sidebarOpen;
+  const sidebarWidth = showSidebar ? 30 : 0;
+  const mainWidth = Math.max(40, termWidth - sidebarWidth);
+  const slashMenuRows = slashMatches.length > 0 ? Math.min(6, slashMatches.length) : 0;
+  const bodyHeight = Math.max(8, termHeight - 6 - slashMenuRows);
+
+  const chatBlocks = useMemo(() => {
     void tick;
-    return runtime
-      .getMessages(activeSessionId)
-      .map((msg, msgIndex) => ({ key: `${activeSessionId}-m${msgIndex}`, msg }))
-      .filter((item, idx) => !(item.msg.role === 'system' && idx === 0));
-  }, [activeSessionId, runtime, tick]);
+    return buildChatBlocks(
+      runtime.getMessages(activeSessionId),
+      activeSessionId,
+      Math.max(32, mainWidth - 4),
+    );
+  }, [activeSessionId, mainWidth, runtime, tick]);
 
   const todos = useMemo(() => {
     void tick;
@@ -535,7 +623,7 @@ export function TuiApp(props: TuiAppProps) {
       projectPath: snapshot.metadata.projectPath,
       scope: 'all',
       status: memFilter,
-      limit: 16,
+      limit: 20,
     });
   }, [memFilter, memoryStore, snapshot.metadata.projectPath, snapshot.metadata.userId, tick]);
 
@@ -558,13 +646,13 @@ export function TuiApp(props: TuiAppProps) {
     void tick;
     return logger.query({
       ...(logFilter === 'all' ? {} : { level: logFilter }),
-      limit: 16,
+      limit: 40,
     });
   }, [logFilter, logger, tick]);
 
-  const recentTraceLogs: LogEntry[] = useMemo(() => {
+  const recentLogs: LogEntry[] = useMemo(() => {
     void tick;
-    return logger.query({ limit: 4 });
+    return logger.query({ limit: 5 });
   }, [logger, tick]);
 
   const logCounts = useMemo(() => {
@@ -572,364 +660,217 @@ export function TuiApp(props: TuiAppProps) {
     return logger.getMemorySink()?.countByLevel() ?? { debug: 0, info: 0, warn: 0, error: 0 };
   }, [logger, tick]);
 
-  const todoInfo = snapshot.resources.todo as { count?: number; pendingCount?: number } | undefined;
-  const statusColor =
-    snapshot.metadata.status === 'running'
-      ? 'yellow'
-      : snapshot.metadata.status === 'closed'
-        ? 'gray'
-        : 'green';
+  const isTypingSteer = inputValue.startsWith('!') || inputValue.startsWith('/steer ');
+  const composerRailColor = isTypingSteer
+    ? THEME.error
+    : snapshot.metadata.status === 'running'
+      ? THEME.warn
+      : THEME.accent;
+  const composerModeLabel = isTypingSteer
+    ? 'STEER'
+    : snapshot.metadata.status === 'running'
+      ? 'QUEUE'
+      : 'IDLE';
+  const composerModeColor = isTypingSteer
+    ? THEME.error
+    : snapshot.metadata.status === 'running'
+      ? THEME.warn
+      : THEME.textMuted;
+
+  const footerMeta = notice
+    ? notice
+    : `${snapshot.metadata.id} · user ${snapshot.metadata.userId}${
+        snapshot.metadata.projectPath ? ` · ${clip(snapshot.metadata.projectPath, 20)}` : ''
+      } · db ${clip(dbPath, 18)}`;
+
+  const maxInputVisible = Math.max(20, termWidth - 18);
+  const shownInput =
+    displayWidth(inputValue) > maxInputVisible
+      ? inputValue.slice(inputValue.length - Math.floor(maxInputVisible * 0.6))
+      : inputValue;
 
   return (
-    <Box flexDirection="column" paddingX={1}>
-      {/* 顶栏状态 */}
-      <Box justifyContent="space-between">
+    <Box
+      width={termWidth}
+      height={termHeight}
+      flexDirection="column"
+      backgroundColor={THEME.bg}
+      position="relative"
+    >
+      {/* 顶栏 */}
+      <Box
+        justifyContent="space-between"
+        backgroundColor={THEME.panel}
+        borderStyle="single"
+        borderBottom
+        borderTop={false}
+        borderLeft={false}
+        borderRight={false}
+        borderColor={THEME.border}
+        paddingX={1}
+        flexShrink={0}
+      >
         <Box gap={1}>
-          <Text bold color="cyan">
+          <Text bold color={THEME.text}>
             AgentHarness
           </Text>
-          <Text color={mode === 'sim' ? 'yellow' : 'green'}>[{mode.toUpperCase()}]</Text>
-          <Text color={statusColor}>●</Text>
-          <Text bold>{snapshot.metadata.id}</Text>
-          <Text dimColor>{snapshot.metadata.status}</Text>
-          <Text dimColor>
-            user:{snapshot.metadata.userId}
-            {snapshot.metadata.projectPath
-              ? ` proj:${clip(snapshot.metadata.projectPath, 24)}`
-              : ''}
+          <Text color={mode === 'sim' ? THEME.warn : THEME.ok}>[{mode.toUpperCase()}]</Text>
+          <Text color={sessionStatusColor(snapshot.metadata.status)}>
+            {isBusy ? spinnerFrame : '●'}
           </Text>
+          <Text color={THEME.textSecondary}>{clip(snapshot.metadata.id, 18)}</Text>
         </Box>
-        <Box gap={2}>
-          <Text dimColor>消息 {snapshot.messageCount}</Text>
-          <Text dimColor>
-            待办 {todoInfo?.pendingCount ?? 0}/{todoInfo?.count ?? 0}
-          </Text>
-          <Text dimColor>记忆 {memories.length}</Text>
-          <Text dimColor>整理 {dreamIntervalMin > 0 ? `${dreamIntervalMin}m` : '关'}</Text>
-        </Box>
-      </Box>
-
-      {/* 标签栏 */}
-      <Box justifyContent="space-between" marginTop={0}>
-        <Box gap={2}>
-          {TABS.map((tab) => (
-            <Text
-              key={tab.id}
-              bold={activeTab === tab.id}
-              color={activeTab === tab.id ? 'cyan' : undefined}
-              dimColor={activeTab !== tab.id}
-            >
-              {activeTab === tab.id ? `▸ ${tab.label}` : `  ${tab.label}`}
-            </Text>
-          ))}
-        </Box>
-        <Text dimColor>Tab 切页 Ctrl+C 退出</Text>
-      </Box>
-      <Text dimColor>{divider}</Text>
-
-      {/* 主视图区 */}
-      {activeTab === 'chat' && (
-        <Box flexDirection="column" minHeight={14}>
-          {chatMessages.length === 0 ? (
-            <Box flexDirection="column" paddingY={1}>
-              <Text dimColor>当前会话尚无对话记录。</Text>
-              <Text dimColor>
-                示例：帮我查广州天气并记待办 / 记住我常用 pnpm / 算一下 (12+8)*3 / /sim 6 4
-              </Text>
-            </Box>
-          ) : (
-            chatMessages.slice(-10).map(({ key, msg }) => {
-              const row = formatMessageRow(msg, Math.max(36, termWidth - 10));
-              return (
-                <Box key={key}>
-                  <Box width={7} flexShrink={0}>
-                    <Text
-                      bold={!row.muted}
-                      color={
-                        msg.role === 'user' ? 'cyan' : msg.role === 'assistant' ? 'white' : 'gray'
-                      }
-                      dimColor={row.muted}
-                    >
-                      {row.roleLabel}
-                    </Text>
-                  </Box>
-                  <Box flexGrow={1} flexShrink={1}>
-                    <Text dimColor={row.muted}>{row.text}</Text>
-                  </Box>
-                </Box>
-              );
-            })
-          )}
-
-          <Box marginTop={1} flexDirection="column">
-            <Text dimColor>{divider}</Text>
-            <Box justifyContent="space-between">
-              <Text dimColor>实时运行日志（/logs 查看全量）</Text>
-              <Text dimColor>
-                I:{logCounts.info} W:{logCounts.warn} E:{logCounts.error}
-              </Text>
-            </Box>
-            {recentTraceLogs.length === 0 ? (
-              <Text dimColor> 暂无运行事件</Text>
-            ) : (
-              recentTraceLogs.map((entry) => (
-                <Box key={entry.id} gap={1}>
-                  <Box width={8} flexShrink={0}>
-                    <Text dimColor>{entry.timestamp.slice(11, 19)}</Text>
-                  </Box>
-                  <Box width={5} flexShrink={0}>
-                    <Text color={levelColor(entry.level)}>{entry.level.toUpperCase()}</Text>
-                  </Box>
-                  <Box width={16} flexShrink={0}>
-                    <Text dimColor>{clip(entry.category, 16)}</Text>
-                  </Box>
-                  <Box flexGrow={1} flexShrink={1}>
-                    <Text>{clip(entry.message, Math.max(24, termWidth - 34))}</Text>
-                  </Box>
-                </Box>
-              ))
-            )}
-          </Box>
-        </Box>
-      )}
-
-      {activeTab === 'logs' && (
-        <Box flexDirection="column" minHeight={14}>
-          <Box justifyContent="space-between" marginBottom={1}>
-            <Text>
-              日志筛选：<Text color="cyan">{logFilter}</Text>（/logs all|debug|info|warn|error）
-            </Text>
-            <Text dimColor>
-              D:{logCounts.debug} I:{logCounts.info} W:{logCounts.warn} E:{logCounts.error}
-              {logFile ? ` · 文件:${clip(logFile, 28)}` : ' · 内存'}
-            </Text>
-          </Box>
-          {logEntries.length === 0 ? (
-            <Text dimColor>当前筛选条件下暂无日志。</Text>
-          ) : (
-            logEntries.map((entry) => (
-              <Box key={entry.id} gap={1}>
-                <Box width={12} flexShrink={0}>
-                  <Text dimColor>{entry.timestamp.slice(11, 23)}</Text>
-                </Box>
-                <Box width={5} flexShrink={0}>
-                  <Text color={levelColor(entry.level)}>{entry.level.toUpperCase()}</Text>
-                </Box>
-                <Box width={16} flexShrink={0}>
-                  <Text dimColor>{clip(entry.category, 16)}</Text>
-                </Box>
-                <Box width={12} flexShrink={0}>
-                  <Text dimColor>{clip(entry.sessionId ?? '-', 12)}</Text>
-                </Box>
-                <Box flexGrow={1} flexShrink={1}>
-                  <Text>
-                    {clip(
-                      entry.durationMs !== undefined
-                        ? `${entry.message} (${entry.durationMs}ms)`
-                        : entry.message,
-                      Math.max(20, termWidth - 52),
-                    )}
-                  </Text>
-                </Box>
-              </Box>
-            ))
-          )}
-        </Box>
-      )}
-
-      {activeTab === 'sessions' && (
-        <Box flexDirection="column" minHeight={14}>
-          <Box justifyContent="space-between" marginBottom={1}>
-            <Text bold>会话列表（{allSessions.length}）</Text>
-            <Text dimColor>落盘：{sessionsDir ?? '内存'}</Text>
-          </Box>
-          {allSessions.map((s) => {
-            const isCur = s.metadata.id === activeSessionId;
-            const td = s.resources.todo as { count?: number; pendingCount?: number } | undefined;
+        <Box gap={1}>
+          {TABS.map((tab) => {
+            const active = activeTab === tab.id;
             return (
-              <Box key={s.metadata.id} gap={1}>
-                <Text color={isCur ? 'cyan' : undefined}>{isCur ? '▸' : ' '}</Text>
-                <Box width={14}>
-                  <Text bold={isCur}>{s.metadata.id}</Text>
-                </Box>
-                <Box width={16}>
-                  <Text>{clip(s.metadata.title, 14)}</Text>
-                </Box>
-                <Box width={10}>
-                  <Text dimColor>{s.metadata.status}</Text>
-                </Box>
-                <Text dimColor>
-                  消息:{s.messageCount} 待办:{td?.pendingCount ?? 0}/{td?.count ?? 0} 排队:
-                  {s.queuedFollowUps} 摘要:{s.hasCompactionSummary ? '有' : '无'}
+              <Box
+                key={tab.id}
+                backgroundColor={active ? THEME.panelRaised : undefined}
+                paddingX={1}
+              >
+                <Text bold={active} color={active ? THEME.accent : THEME.textMuted}>
+                  {tab.label}
                 </Text>
               </Box>
             );
           })}
-
-          <Box marginTop={1} flexDirection="column">
-            <Text dimColor>{divider}</Text>
-            <Text bold>当前会话待办（{activeSessionId}）</Text>
-            {todos.length === 0 ? (
-              <Text dimColor> 暂无待办</Text>
-            ) : (
-              todos.map((item) => (
-                <Text key={item.id} dimColor={item.done}>
-                  {'  '}[{item.done ? 'x' : ' '}] #{item.id} {item.title}
-                </Text>
-              ))
-            )}
-          </Box>
         </Box>
-      )}
+      </Box>
 
-      {activeTab === 'memory' && (
-        <Box flexDirection="column" minHeight={14}>
-          <Box justifyContent="space-between" marginBottom={1}>
-            <Text>
-              记忆状态：<Text color="cyan">{memFilter}</Text>（/memories
-              active|archived|superseded|all）
-            </Text>
-            <Text dimColor>
-              库:{dbPath} · dirty:{dreamState.dirty ? '是' : '否'}
-              {dreamState.lastDreamAt ? ` · 上次整理:${dreamState.lastDreamAt.slice(11, 19)}` : ''}
-            </Text>
-          </Box>
-          {memories.length === 0 ? (
-            <Text dimColor>当前筛选条件下暂无记忆条目。</Text>
-          ) : (
-            memories.slice(0, 10).map((m) => (
-              <Box key={m.id} gap={1}>
-                <Box width={8}>
-                  <Text color="cyan">{m.id}</Text>
-                </Box>
-                <Box width={16}>
-                  <Text dimColor>
-                    {m.kind}/{m.projectPath ? 'proj' : 'global'}
-                  </Text>
-                </Box>
-                <Box width={10}>
-                  <Text dimColor>{m.status}</Text>
-                </Box>
-                <Text>
-                  {m.pinned ? '[置顶] ' : ''}
-                  {clip(m.title, Math.max(20, termWidth - 46))} (重要:{m.importance} 命中:
-                  {m.accessCount})
-                </Text>
-              </Box>
-            ))
+      {/* 主体分栏 */}
+      <Box flexGrow={1} flexDirection="row">
+        <Box flexGrow={1} width={mainWidth} flexDirection="column">
+          {activeTab === 'chat' && (
+            <ChatView
+              blocks={chatBlocks}
+              width={mainWidth}
+              bodyHeight={bodyHeight}
+              scrollOffset={scrollOffset}
+              isBusy={snapshot.metadata.status === 'running'}
+              spinnerFrame={spinnerFrame}
+              showSidebar={showSidebar}
+              recentLogs={recentLogs}
+              logCounts={logCounts}
+            />
           )}
-
-          <Box marginTop={1} flexDirection="column">
-            <Text dimColor>{divider}</Text>
-            <Text bold>可检索历史会话（{transcripts.length}）</Text>
-            {transcripts.length === 0 ? (
-              <Text dimColor> 暂无历史会话</Text>
-            ) : (
-              transcripts.slice(0, 4).map((t) => (
-                <Text key={t.sessionId} dimColor>
-                  {'  '}
-                  {t.sessionId.padEnd(12)} {clip(t.title, 18).padEnd(18)} 消息:{t.messageCount}
-                  {t.lastUserMessage ? ` · ${clip(t.lastUserMessage, 32)}` : ''}
-                </Text>
-              ))
-            )}
-          </Box>
-        </Box>
-      )}
-
-      {activeTab === 'sim' && (
-        <Box flexDirection="column" minHeight={14}>
-          <Box justifyContent="space-between" marginBottom={1}>
-            <Text bold>大规模离线模拟压测</Text>
-            <Text dimColor>触发命令：/sim [会话数] [每会话轮数] [并发数]</Text>
-          </Box>
-
-          {simRunning && simProgress && (
-            <Box flexDirection="column" marginBottom={1}>
-              <Text color="yellow">
-                执行中（{simProgress.phase}）[
-                {renderProgressBar(simProgress.completedTurns, simProgress.totalTurns)}]{' '}
-                {simProgress.completedTurns}/{simProgress.totalTurns} 轮
-              </Text>
-              <Text dimColor>
-                已完成会话 {simProgress.completedSessions}/{simProgress.totalSessions} · 工具调用{' '}
-                {simProgress.toolCallCount} · Steering {simProgress.steeredCount}
-              </Text>
-            </Box>
+          {activeTab === 'logs' && (
+            <LogsView
+              entries={logEntries}
+              logFilter={logFilter}
+              logCounts={logCounts}
+              logFile={logFile}
+              width={mainWidth}
+              bodyHeight={bodyHeight}
+              scrollOffset={scrollOffset}
+            />
           )}
-
-          {!simRunning && !simReport && (
-            <Box flexDirection="column" paddingY={1}>
-              <Text dimColor>尚未运行压测。</Text>
-              <Text dimColor>
-                输入 /sim 8 4 4 可启动 8 会话 × 4
-                轮并发压测（覆盖工具链、Steering、压缩与记忆整理）。
-              </Text>
-            </Box>
+          {activeTab === 'sessions' && (
+            <SessionsView
+              sessions={allSessions}
+              activeSessionId={activeSessionId}
+              todos={todos}
+              sessionsDir={sessionsDir}
+              width={mainWidth}
+            />
           )}
-
-          {simReport && (
-            <Box flexDirection="column">
-              <Box gap={4}>
-                <Box width={28}>
-                  <Text>总耗时：{simReport.durationMs} ms</Text>
-                </Box>
-                <Text>
-                  轮次完成：{simReport.completedTurns}/{simReport.totalTurns}（失败{' '}
-                  {simReport.failedTurns}）
-                </Text>
-              </Box>
-              <Box gap={4}>
-                <Box width={28}>
-                  <Text>
-                    平均 / P95 延迟：{simReport.avgTurnLatencyMs} / {simReport.p95TurnLatencyMs} ms
-                  </Text>
-                </Box>
-                <Text>吞吐：{simReport.throughputTurnsPerSec} turns/s</Text>
-              </Box>
-              <Box gap={4}>
-                <Box width={28}>
-                  <Text>
-                    工具调用：{simReport.toolCallCount}（失败 {simReport.toolErrorCount}）
-                  </Text>
-                </Box>
-                <Text>
-                  强打断 Steering：{simReport.steeredCount} · 压缩：{simReport.compactionCount} ·
-                  整理：{simReport.dreamCount}
-                </Text>
-              </Box>
-              <Box gap={4}>
-                <Box width={28}>
-                  <Text>活跃记忆条目：{simReport.activeMemoryCount}</Text>
-                </Box>
-                <Text color={simReport.consistencyOk ? 'green' : 'red'}>
-                  1-to-1 一致性：
-                  {simReport.consistencyOk ? 'OK' : `FAIL (${simReport.consistencyIssues.length})`}
-                </Text>
-              </Box>
-              <Text dimColor>
-                日志统计：D:{simReport.logCountsByLevel.debug} I:{simReport.logCountsByLevel.info}{' '}
-                W:{simReport.logCountsByLevel.warn} E:{simReport.logCountsByLevel.error}
-              </Text>
-            </Box>
+          {activeTab === 'memory' && (
+            <MemoryView
+              memories={memories}
+              memFilter={memFilter}
+              dreamState={dreamState}
+              transcripts={transcripts}
+              dbPath={dbPath}
+              width={mainWidth}
+              bodyHeight={bodyHeight}
+            />
+          )}
+          {activeTab === 'sim' && (
+            <SimView
+              simRunning={simRunning}
+              simProgress={simProgress}
+              simReport={simReport}
+              spinnerFrame={spinnerFrame}
+              width={mainWidth}
+            />
           )}
         </Box>
-      )}
 
-      {/* 底栏提示与输入 */}
-      <Text dimColor>{divider}</Text>
-      <Text dimColor>{clip(notice, termWidth)}</Text>
-      <Box>
-        <Text color="cyan" bold>
-          [{activeSessionId}
-          {snapshot.metadata.status === 'running' ? '·busy' : ''}] ▸{' '}
-        </Text>
-        <Text>{inputValue}</Text>
-        <Text color="cyan">█</Text>
-        {snapshot.metadata.status === 'running' && !inputValue && (
-          <Text dimColor> （回车排队 / !指令强打断 / /abort 取消）</Text>
+        {showSidebar && (
+          <Sidebar
+            width={sidebarWidth}
+            sessions={allSessions}
+            activeSessionId={activeSessionId}
+            todos={todos}
+            memories={memories}
+            dreamState={dreamState}
+            recentLogs={recentLogs}
+            logCounts={logCounts}
+            dreamIntervalMin={dreamIntervalMin}
+          />
         )}
       </Box>
+
+      {/* 斜杠指令联想菜单 */}
+      {slashMatches.length > 0 && (
+        <SlashMenu items={slashMatches} selectedIndex={slashIndex} width={termWidth} />
+      )}
+
+      {/* 底部输入区 */}
+      <Box
+        backgroundColor={THEME.panel}
+        borderStyle={RAIL_BORDER}
+        borderLeft
+        borderTop={false}
+        borderRight={false}
+        borderBottom={false}
+        borderColor={composerRailColor}
+        paddingX={1}
+        justifyContent="space-between"
+        flexShrink={0}
+      >
+        <Box flexGrow={1}>
+          <Text color={composerRailColor} bold>
+            ›{' '}
+          </Text>
+          {shownInput ? (
+            <Text color={THEME.text}>{shownInput}</Text>
+          ) : (
+            <Text color={THEME.textMuted}>
+              {snapshot.metadata.status === 'running'
+                ? '输入补充排队，!文本 强打断，/abort 取消'
+                : '输入消息或 / 指令，按 Ctrl+P 打开命令面板'}
+            </Text>
+          )}
+          <Text color={THEME.accent}>▏</Text>
+        </Box>
+        <Text color={composerModeColor} bold>
+          {composerModeLabel}
+        </Text>
+      </Box>
+
+      {/* 底部状态栏 */}
+      <Box justifyContent="space-between" paddingX={1} flexShrink={0}>
+        <Text color={notice ? THEME.textSecondary : THEME.textMuted}>
+          {clip(footerMeta, Math.max(20, termWidth - (termWidth >= 100 ? 48 : 30)))}
+        </Text>
+        <Text color={THEME.textMuted}>
+          {termWidth >= 100
+            ? 'Ctrl+P 命令 · Ctrl+B 侧栏 · Tab 切页 · Ctrl+C 退出'
+            : 'Ctrl+P 命令 · Tab 切页 · Ctrl+C 退出'}
+        </Text>
+      </Box>
+
+      {/* 悬浮命令面板 */}
+      {paletteOpen && (
+        <CommandPalette
+          query={paletteQuery}
+          items={paletteItems}
+          selectedIndex={paletteIndex}
+          termWidth={termWidth}
+          termHeight={termHeight}
+        />
+      )}
     </Box>
   );
 }
