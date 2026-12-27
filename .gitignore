@@ -9,5 +9,6 @@ coverage/
 *.sqlite-wal
 *.sqlite-shm
 *.db
+app/
 data/
 .DS_Store

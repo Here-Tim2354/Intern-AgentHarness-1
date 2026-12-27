@@ -1,3 +1,5 @@
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { validateSessionId } from '../session/id.js';
 import type { SessionResourceLifecycle, TodoSessionState, Tool } from '../types/index.js';
 
@@ -10,6 +12,11 @@ export interface TodoItem {
   createdAt: string;
 }
 
+export interface TodoStoreOptions {
+  /** 可选 JSON 落盘文件路径，传值后每次变更原子写盘并在启动时自动恢复 */
+  filePath?: string;
+}
+
 interface TodoBucket {
   sessionId: string;
   state: TodoSessionState;
@@ -19,8 +26,96 @@ interface TodoBucket {
   closedAt?: string;
 }
 
+interface PersistedTodoPayload {
+  version: 1;
+  buckets: TodoBucket[];
+}
+
 export class TodoStore {
   private readonly buckets = new Map<string, TodoBucket>();
+  private readonly filePath?: string;
+
+  constructor(options: TodoStoreOptions = {}) {
+    const cleanPath = options.filePath?.trim();
+    if (cleanPath) {
+      this.filePath = cleanPath;
+      this.loadFromDisk();
+    }
+  }
+
+  private loadFromDisk(): void {
+    if (!this.filePath || !existsSync(this.filePath)) {
+      return;
+    }
+    const raw = readFileSync(this.filePath, 'utf8');
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (err) {
+      throw new Error(
+        `待办文件 "${this.filePath}" 解析失败：${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    const list =
+      parsed &&
+      typeof parsed === 'object' &&
+      Array.isArray((parsed as PersistedTodoPayload).buckets)
+        ? (parsed as PersistedTodoPayload).buckets
+        : undefined;
+    if (!list) {
+      return;
+    }
+    for (const rawBucket of list) {
+      if (!rawBucket || typeof rawBucket !== 'object' || typeof rawBucket.sessionId !== 'string') {
+        continue;
+      }
+      const id = validateSessionId(rawBucket.sessionId);
+      const items = Array.isArray(rawBucket.items)
+        ? rawBucket.items
+            .filter(
+              (item): item is TodoItem =>
+                Boolean(item) &&
+                typeof item === 'object' &&
+                typeof item.id === 'number' &&
+                typeof item.title === 'string',
+            )
+            .map((item) => ({
+              id: item.id,
+              title: item.title,
+              done: Boolean(item.done),
+              createdAt:
+                typeof item.createdAt === 'string' ? item.createdAt : new Date().toISOString(),
+            }))
+        : [];
+      const maxItemId = items.reduce((max, item) => Math.max(item.id, max), 0);
+      this.buckets.set(id, {
+        sessionId: id,
+        state: rawBucket.state === 'closed' ? 'closed' : 'active',
+        items,
+        nextId:
+          typeof rawBucket.nextId === 'number' && rawBucket.nextId >= maxItemId
+            ? Math.floor(rawBucket.nextId)
+            : maxItemId,
+        createdAt:
+          typeof rawBucket.createdAt === 'string' ? rawBucket.createdAt : new Date().toISOString(),
+        ...(typeof rawBucket.closedAt === 'string' ? { closedAt: rawBucket.closedAt } : {}),
+      });
+    }
+  }
+
+  private persistToDisk(): void {
+    if (!this.filePath) {
+      return;
+    }
+    mkdirSync(dirname(this.filePath), { recursive: true });
+    const payload: PersistedTodoPayload = {
+      version: 1,
+      buckets: Array.from(this.buckets.values()),
+    };
+    const tmpPath = `${this.filePath}.${process.pid}.tmp`;
+    writeFileSync(tmpPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+    renameSync(tmpPath, this.filePath);
+  }
 
   createForSession(sessionId: string): void {
     const id = validateSessionId(sessionId);
@@ -34,6 +129,7 @@ export class TodoStore {
       nextId: 0,
       createdAt: new Date().toISOString(),
     });
+    this.persistToDisk();
   }
 
   closeForSession(sessionId: string): void {
@@ -43,6 +139,7 @@ export class TodoStore {
     }
     bucket.state = 'closed';
     bucket.closedAt = new Date().toISOString();
+    this.persistToDisk();
   }
 
   destroyForSession(sessionId: string): void {
@@ -51,6 +148,7 @@ export class TodoStore {
       throw new Error(`会话 "${id}" 未绑定待办列表，无法销毁`);
     }
     this.buckets.delete(id);
+    this.persistToDisk();
   }
 
   hasSession(sessionId: string): boolean {
@@ -97,6 +195,7 @@ export class TodoStore {
       createdAt: new Date().toISOString(),
     };
     bucket.items.push(item);
+    this.persistToDisk();
     return { ...item };
   }
 
@@ -118,6 +217,7 @@ export class TodoStore {
       throw new Error(`当前会话中未找到编号为 ${id} 的待办`);
     }
     item.done = true;
+    this.persistToDisk();
     return { ...item };
   }
 
@@ -128,6 +228,7 @@ export class TodoStore {
       throw new Error(`当前会话中未找到编号为 ${id} 的待办`);
     }
     const [removed] = bucket.items.splice(index, 1);
+    this.persistToDisk();
     return { ...removed! };
   }
 }

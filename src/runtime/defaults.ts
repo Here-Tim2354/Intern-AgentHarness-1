@@ -32,6 +32,7 @@ import type {
   Tool,
 } from '../types/index.js';
 import { AgentRuntime, type MemoryDreamSchedulerOptions } from './agent-runtime.js';
+import { type AppDirPaths, ensureAppDir } from './app-dir.js';
 
 export interface DefaultAutoCompactionOptions {
   maxContextChars: number;
@@ -46,6 +47,10 @@ export interface DefaultRuntimeOptions {
   llm?: LLMClient;
   weatherProvider?: WeatherProvider;
   todoStore?: TodoStore;
+  /** 可选应用配置与持久化目录（如 './app'），自动落盘 config.json、sessions/、memory.sqlite、todos.json 与 logs/app.jsonl */
+  appDir?: string;
+  /** 可选 Todo JSON 持久化文件路径（缺省时若配置 appDir 则使用 <appDir>/todos.json） */
+  todosFile?: string;
   /** 可选外部注入 MemoryStore；缺省时自动创建 SqliteMemoryStore */
   memoryStore?: MemoryStore;
   /** 传给默认 SqliteMemoryStore 的配置（如 dbPath、maxActivePerScope） */
@@ -85,31 +90,50 @@ export interface DefaultRuntimeBundle {
   memoryStore: MemoryStore;
   sessionStore: SessionTranscriptStore;
   logger: StructuredLogger;
+  appPaths?: AppDirPaths;
 }
 
 /**
  * 组装默认开箱即用的 AgentRuntime 实例：
  * - 默认工具：todo、calculator、weather、memory（支持历史会话文件检索）、pwsh（带安全提示词与高风险命令拦截）
- * - 默认会话资源：TodoStore 1-to-1 生命周期绑定
- * - 默认会话记录存储：配置 sessionsDir 时写盘 JSONL，未配置时使用内存检索存储
+ * - 默认会话资源：TodoStore 1-to-1 生命周期绑定（配置 appDir 或 todosFile 时同步落盘）
+ * - 默认会话记录存储：配置 sessionsDir 或 appDir 时写盘 JSONL，未配置时使用内存检索存储
  * - 默认记忆存储：基于 node:sqlite 的 SqliteMemoryStore
  * - 默认 Hook：工具输出截断 + 简要记忆注入（上限 4000 字，可选挂载自动上下文压缩）
  */
 export function createDefaultRuntime(options: DefaultRuntimeOptions = {}): DefaultRuntimeBundle {
+  const app = options.appDir ? ensureAppDir(options.appDir) : undefined;
+  const sessionsDir = options.sessionsDir ?? app?.paths.sessionsDir;
+  const todosFile = options.todosFile ?? app?.paths.todosFile;
+  const logFile = options.logFile ?? app?.paths.logFile;
+  const logLevel = options.logLevel ?? app?.config.logLevel ?? 'info';
+  const maxSteps = options.maxSteps ?? app?.config.maxSteps;
+  const pwsh = options.pwsh === false ? false : (options.pwsh ?? app?.config.pwsh ?? true);
+  const memoryStoreOptions: SqliteMemoryStoreOptions | undefined = options.memoryStoreOptions
+    ? {
+        ...options.memoryStoreOptions,
+        ...(options.memoryStoreOptions.dbPath === undefined && app
+          ? { dbPath: app.paths.memoryDb }
+          : {}),
+      }
+    : app
+      ? { dbPath: app.paths.memoryDb }
+      : undefined;
+
   const llm = options.llm ?? new OpenAIAdapter();
-  const todoStore = options.todoStore ?? new TodoStore();
-  const memoryStore = options.memoryStore ?? new SqliteMemoryStore(options.memoryStoreOptions);
+  const todoStore = options.todoStore ?? new TodoStore(todosFile ? { filePath: todosFile } : {});
+  const memoryStore = options.memoryStore ?? new SqliteMemoryStore(memoryStoreOptions);
   const sessionStore =
     options.sessionTranscriptStore ??
-    (options.sessionsDir
-      ? new FileSessionTranscriptStore({ dir: options.sessionsDir })
+    (sessionsDir
+      ? new FileSessionTranscriptStore({ dir: sessionsDir })
       : new InMemorySessionTranscriptStore());
   const { tools } = createDefaultTools({
     todoStore,
     weatherProvider: options.weatherProvider,
     memoryStore,
     sessionStore,
-    pwsh: options.pwsh === false ? false : (options.pwsh ?? true),
+    pwsh,
   });
 
   const runtime = new AgentRuntime({
@@ -122,7 +146,7 @@ export function createDefaultRuntime(options: DefaultRuntimeOptions = {}): Defau
     memoryStore,
     sessionTranscriptStore: sessionStore,
     systemPrompt: options.systemPrompt,
-    maxSteps: options.maxSteps,
+    maxSteps,
     temperature: options.temperature,
     onTrace: options.onTrace,
   });
@@ -130,10 +154,10 @@ export function createDefaultRuntime(options: DefaultRuntimeOptions = {}): Defau
   const logger =
     options.logger ??
     new StructuredLogger({
-      minLevel: options.logLevel ?? 'info',
+      minLevel: logLevel,
     });
-  if (options.logFile) {
-    logger.addSink(new JsonlFileLogSink(options.logFile));
+  if (logFile) {
+    logger.addSink(new JsonlFileLogSink(logFile));
   }
   attachLoggerToRuntime(runtime, logger);
 
@@ -174,5 +198,5 @@ export function createDefaultRuntime(options: DefaultRuntimeOptions = {}): Defau
     runtime.startMemoryDreamScheduler(scheduleOpts);
   }
 
-  return { runtime, todoStore, memoryStore, sessionStore, logger };
+  return { runtime, todoStore, memoryStore, sessionStore, logger, appPaths: app?.paths };
 }

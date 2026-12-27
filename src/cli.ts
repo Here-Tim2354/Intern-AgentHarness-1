@@ -9,6 +9,7 @@ import {
   ConsoleLogSink,
   createDefaultRuntime,
   DEFAULT_MEMORY_DREAM_INTERVAL_MS,
+  ensureAppDir,
   formatLogLine,
   isValidLogLevel,
   type LogLevel,
@@ -27,6 +28,8 @@ import {
 interface InteractiveCliOptions {
   sim?: boolean;
   plain?: boolean;
+  appDir?: string;
+  persist?: boolean;
   db?: string;
   sessionsDir?: string;
   logFile?: string;
@@ -75,9 +78,9 @@ interface SoakSubcommandOptions {
   apiMode?: string;
 }
 
-function parseLogLevel(raw?: string): LogLevel {
-  const candidate = (raw ?? process.env.AGENT_LOG_LEVEL ?? 'info').trim().toLowerCase();
-  return isValidLogLevel(candidate) ? candidate : 'info';
+function parseLogLevel(raw?: string, fallback: LogLevel = 'info'): LogLevel {
+  const candidate = (raw ?? process.env.AGENT_LOG_LEVEL ?? fallback).trim().toLowerCase();
+  return isValidLogLevel(candidate) ? candidate : fallback;
 }
 
 function parsePositiveInt(raw: string | undefined, fallback: number): number {
@@ -107,55 +110,72 @@ function printPlainHelp(): void {
   );
 }
 
-async function runInteractive(opts: InteractiveCliOptions): Promise<void> {
+async function runInteractive(opts: InteractiveCliOptions, command: Command): Promise<void> {
   const isSim = Boolean(opts.sim);
-  const maxSteps = parsePositiveInt(opts.maxSteps ?? process.env.AGENT_MAX_STEPS, 8);
-  const dbPath = (opts.db ?? process.env.AGENT_MEMORY_DB ?? ':memory:').trim() || ':memory:';
-  const sessionsDir = (opts.sessionsDir ?? process.env.AGENT_SESSIONS_DIR)?.trim() || undefined;
-  const logFile = (opts.logFile ?? process.env.AGENT_LOG_FILE)?.trim() || undefined;
-  const logLevel = parseLogLevel(opts.logLevel);
-  const projectPath = (opts.project ?? process.env.AGENT_PROJECT_PATH)?.trim() || undefined;
-  const userId = (opts.user ?? 'default').trim() || 'default';
+  const persistEnabled = opts.persist !== false;
+  const app = persistEnabled ? ensureAppDir(opts.appDir) : undefined;
+
+  const maxSteps = parsePositiveInt(
+    opts.maxSteps ?? process.env.AGENT_MAX_STEPS,
+    app?.config.maxSteps ?? 8,
+  );
+  const dbPath =
+    (opts.db ?? process.env.AGENT_MEMORY_DB)?.trim() || (app ? app.paths.memoryDb : ':memory:');
+  const sessionsDir =
+    (opts.sessionsDir ?? process.env.AGENT_SESSIONS_DIR)?.trim() || app?.paths.sessionsDir;
+  const todosFile = app?.paths.todosFile;
+  const logFile = (opts.logFile ?? process.env.AGENT_LOG_FILE)?.trim() || app?.paths.logFile;
+  const logLevel = parseLogLevel(opts.logLevel, app?.config.logLevel ?? 'info');
+  const projectPath =
+    (opts.project ?? process.env.AGENT_PROJECT_PATH)?.trim() || app?.config.projectPath;
+  const userId =
+    (opts.user ?? process.env.AGENT_USER_ID)?.trim() || app?.config.userId || 'default';
 
   const dreamIntervalRaw = opts.dreamInterval ?? process.env.AGENT_MEMORY_DREAM_INTERVAL_MIN;
   const dreamIntervalMs =
     dreamIntervalRaw !== undefined && Number.isFinite(Number(dreamIntervalRaw))
       ? Math.max(0, Number(dreamIntervalRaw)) * 60 * 1000
-      : DEFAULT_MEMORY_DREAM_INTERVAL_MS;
+      : app
+        ? app.config.dreamIntervalMin * 60 * 1000
+        : DEFAULT_MEMORY_DREAM_INTERVAL_MS;
   const dreamIntervalMin = Math.round(dreamIntervalMs / 60_000);
 
-  const reasoningRaw = opts.reasoning?.trim().toLowerCase();
-  const reasoningEffort: ReasoningEffort | undefined =
-    reasoningRaw === 'off' ||
-    reasoningRaw === 'low' ||
-    reasoningRaw === 'medium' ||
-    reasoningRaw === 'high' ||
-    reasoningRaw === 'max'
-      ? reasoningRaw
-      : undefined;
-
-  const apiMode = parseOpenAIApiMode(opts.apiMode);
+  const reasoningEffort =
+    parseReasoningEffort(opts.reasoning) ??
+    parseReasoningEffort(process.env.OPENAI_REASONING_EFFORT) ??
+    app?.config.reasoningEffort;
+  const apiMode =
+    parseOpenAIApiMode(opts.apiMode) ??
+    parseOpenAIApiMode(process.env.OPENAI_API_MODE) ??
+    app?.config.apiMode;
+  const model = process.env.OPENAI_MODEL?.trim() || app?.config.model;
+  const baseURL = process.env.OPENAI_BASE_URL?.trim() || app?.config.baseURL;
+  const pwsh =
+    command.getOptionValueSource('pwsh') === 'cli'
+      ? opts.pwsh !== false
+      : (app?.config.pwsh ?? true);
 
   const bundle = createDefaultRuntime({
     llm: isSim
       ? new SimulationLLMClient({ latencyMs: 120 })
-      : reasoningEffort || apiMode
-        ? new OpenAIAdapter({ reasoningEffort, apiMode })
+      : reasoningEffort || apiMode || model || baseURL
+        ? new OpenAIAdapter({ reasoningEffort, apiMode, model, baseURL })
         : undefined,
     weatherProvider: isSim ? new MockWeatherProvider() : undefined,
     maxSteps,
     memoryStoreOptions: { dbPath },
     sessionsDir,
+    todosFile,
     logFile,
     logLevel,
-    pwsh: opts.pwsh !== false,
+    pwsh,
     memoryDreamSchedule: dreamIntervalMs > 0 ? { intervalMs: dreamIntervalMs } : false,
   });
 
   const { runtime, todoStore, memoryStore, sessionStore, logger } = bundle;
   logger.info(
     'runtime',
-    `启动 CLI（mode=${isSim ? 'sim' : 'live'}，db=${dbPath}，sessions=${sessionsDir ?? 'memory'}，log=${logFile ?? 'memory'}）`,
+    `启动 CLI（mode=${isSim ? 'sim' : 'live'}，appDir=${app?.paths.appDir ?? 'memory'}，db=${dbPath}，sessions=${sessionsDir ?? 'memory'}，todos=${todosFile ?? 'memory'}，log=${logFile ?? 'memory'}）`,
   );
 
   const restoredSessions = runtime
@@ -187,6 +207,7 @@ async function runInteractive(opts: InteractiveCliOptions): Promise<void> {
         logger,
         initialSessionId: activeSessionId,
         mode: isSim ? 'sim' : 'live',
+        appDir: app?.paths.appDir,
         dbPath,
         sessionsDir,
         logFile,
@@ -204,7 +225,7 @@ async function runInteractive(opts: InteractiveCliOptions): Promise<void> {
   logger.addSink(new ConsoleLogSink((line) => console.log(`  ${line}`)));
   const rl = readline.createInterface({ input, output });
   console.log(
-    `AgentHarness Plain CLI [${isSim ? 'SIM' : 'LIVE'}] 当前会话：${activeSessionId}（记忆库：${dbPath}，会话：${sessionsDir ?? '内存'}）。输入 /help 查看指令。`,
+    `AgentHarness Plain CLI [${isSim ? 'SIM' : 'LIVE'}] 当前会话：${activeSessionId}（配置目录：${app?.paths.appDir ?? '内存'}，记忆库：${dbPath}，会话：${sessionsDir ?? '内存'}）。输入 /help 查看指令。`,
   );
 
   try {
@@ -630,12 +651,14 @@ async function main(): Promise<void> {
     .version('0.1.0')
     .option('--sim', '使用离线 SimulationLLMClient 启动 TUI（无需 API Key）')
     .option('--plain', '强制使用纯文本行交互模式（非 TTY 自动启用）')
-    .option('--db <path>', 'SQLite 记忆库路径（默认 :memory:）')
-    .option('--sessions-dir <dir>', '会话 JSONL 落盘目录')
-    .option('--log-file <path>', '结构化 JSONL 日志输出文件')
+    .option('--app-dir <dir>', '应用配置与持久化数据目录（默认 ./app）')
+    .option('--no-persist', '禁用默认 app/ 目录落盘，改用纯内存模式')
+    .option('--db <path>', '覆盖 SQLite 记忆库路径（默认 <appDir>/memory.sqlite）')
+    .option('--sessions-dir <dir>', '覆盖会话 JSONL 落盘目录（默认 <appDir>/sessions）')
+    .option('--log-file <path>', '覆盖结构化 JSONL 日志文件（默认 <appDir>/logs/app.jsonl）')
     .option('--log-level <level>', '日志级别（debug / info / warn / error）')
     .option('--project <path>', '预留项目路径作用域')
-    .option('--user <id>', '当前用户 ID', 'default')
+    .option('--user <id>', '当前用户 ID')
     .option('--max-steps <n>', '单轮最大循环步数')
     .option('--dream-interval <minutes>', '自动记忆整理周期（分钟，0 表示关闭）')
     .option('--reasoning <level>', '思考强度档位（off / low / medium / high / max）')
@@ -644,8 +667,8 @@ async function main(): Promise<void> {
       '协议模式（auto 优先 Responses API / responses / chat_completions）',
     )
     .option('--no-pwsh', '禁用 pwsh 命令行工具')
-    .action(async (opts: InteractiveCliOptions) => {
-      await runInteractive(opts);
+    .action(async (opts: InteractiveCliOptions, command: Command) => {
+      await runInteractive(opts, command);
     });
 
   program

@@ -35,6 +35,7 @@ export interface TuiAppProps {
   logger: StructuredLogger;
   initialSessionId: string;
   mode: 'live' | 'sim';
+  appDir?: string;
   dbPath: string;
   sessionsDir?: string;
   logFile?: string;
@@ -53,6 +54,7 @@ export function TuiApp(props: TuiAppProps) {
     logger,
     initialSessionId,
     mode,
+    appDir,
     dbPath,
     sessionsDir,
     logFile,
@@ -746,7 +748,7 @@ export function TuiApp(props: TuiAppProps) {
     ? notice
     : `${snapshot.metadata.id} · user ${snapshot.metadata.userId}${
         snapshot.metadata.projectPath ? ` · ${clip(snapshot.metadata.projectPath, 20)}` : ''
-      } · db ${clip(dbPath, 18)}`;
+      } · ${appDir ? `app ${clip(appDir, 22)}` : `db ${clip(dbPath, 18)}`}`;
 
   return (
     <box

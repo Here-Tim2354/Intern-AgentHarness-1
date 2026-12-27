@@ -95,4 +95,4 @@ Runtime 在调度 `runCoreLoop` 时，从当前会话的 `SessionMetadata` 提�
 | 入口 | 适用场景 | 装配内容 |
 | --- | --- | --- |
 | `new AgentRuntime(options)` | 单测或自定义编排 | 只装配调用方显式传入的 `llm`、工具、Hook、`memoryStore` 和会话资源，无隐式默认依赖 |
-| `createDefaultRuntime(options)` | CLI 与开箱即用接入 | 默认装配 `OpenAIAdapter`、`SqliteMemoryStore`、会话记录存储（传 `sessionsDir` 写盘 JSONL，否则走内存检索）、四个默认工具（`todo`、`calculator`、`weather`、`memory`）、`createTodoSessionResource`、工具输出截断 Hook 与简要记忆注入 Hook（上限 4000 字），支持按需开启自动压缩 Hook 和定时记忆整理调度 |
+| `createDefaultRuntime(options)` | CLI 与开箱即用接入 | 默认装配 `OpenAIAdapter`、`SqliteMemoryStore`、会话记录存储、五个默认工具（`todo`、`calculator`、`weather`、`memory`、`pwsh`）、`createTodoSessionResource`、工具输出截断 Hook 与简要记忆注入 Hook（上限 4000 字）。传入 `appDir` 时统一落盘到 `<appDir>/`（含 `config.json`、`sessions/`、`memory.sqlite`、`todos.json`、`logs/app.jsonl`），CLI 默认启用 `./app/` |

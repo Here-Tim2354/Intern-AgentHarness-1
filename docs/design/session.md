@@ -54,7 +54,7 @@ stateDiagram-v2
 
 源码位置：`src/session/transcript-store.ts`
 
-`SessionTranscriptStore` 抽象了会话记录的持久化与检索，内置两套实现：`FileSessionTranscriptStore`（按 `<sessionsDir>/<sessionId>.jsonl` 追加写盘）和 `InMemorySessionTranscriptStore`（内存模式，供单测和无盘环境复用同一检索接口）。
+`SessionTranscriptStore` 抽象了会话记录的持久化与检索，内置两套实现：`FileSessionTranscriptStore`（按 `<sessionsDir>/<sessionId>.jsonl` 追加写盘）和 `InMemorySessionTranscriptStore`（内存模式，供单测和 `--no-persist` 场景复用同一检索接口）。CLI 默认将 `sessions/`、`todos.json`、`memory.sqlite` 与 `logs/app.jsonl` 统一落盘到 `./app/` 目录。
 
 1. **追加写 JSONL 格式**：每条记录占一行，包含三类事件。`session_meta` 记录建档与关闭状态，`message` 按轮次追加新增消息，`messages_replaced` 在压缩替换历史时记录快照。
 2. **重启与崩溃恢复**：进程重启时 `AgentRuntime` 调用 `SessionManager.restoreFromStore()` 重放全部 `.jsonl` 文件，同步驱动各 `SessionResourceLifecycle.onSessionRestore`（如恢复 `TodoStore` 1-to-1 分桶），并将崩溃遗留的 `running` 重置为 `idle`，自动跳过断电导致的残缺尾行。

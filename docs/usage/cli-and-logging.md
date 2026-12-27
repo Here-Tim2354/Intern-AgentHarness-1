@@ -81,20 +81,35 @@ flowchart LR
 | `/delete <id>` | 删除指定会话并同步释放关联资源与磁盘文件 |
 | `/help` / `/exit` | 查看帮助或退出程序 |
 
+### 默认 `app/` 配置与持久化目录
+
+CLI 启动时默认读写当前工作目录下的 `app/` 目录（已加入 `.gitignore`），无需每次手动传入路径参数。`--app-dir <dir>` 与 `AGENT_APP_DIR` 可指定其他目录，`--no-persist` 切换为纯内存模式。
+
+| 文件或子目录 | 用途 |
+| --- | --- |
+| `app/config.json` | 非密钥运行默认值（`userId`、`projectPath`、`apiMode`、`model`、`baseURL`、`reasoningEffort`、`maxSteps`、`dreamIntervalMin`、`logLevel`、`pwsh` 以及各数据文件相对路径），首次启动自动创建 |
+| `app/sessions/<sessionId>.jsonl` | 会话消息与元数据追加写盘，重启自动恢复 |
+| `app/memory.sqlite` | SQLite 长期记忆库（WAL 模式） |
+| `app/todos.json` | 按会话 1-to-1 绑定的待办列表，变更时原子写盘并在重启后恢复 |
+| `app/logs/app.jsonl` | 结构化 JSONL 运行日志 |
+
+配置优先级从高到低为：CLI 参数 > 环境变量 > `app/config.json` > 内置默认值。API 密钥继续通过 `.env` 或系统环境变量提供，`saveAppConfig` 仅持久化白名单内的非密钥字段。
+
 ### 常用启动命令
 
 ```bash
-# 1. 启动 TUI（读取 OPENAI_API_KEY 或 DEEPSEEK_API_KEY，默认优先 Responses API）
+# 1. 启动 TUI（读取 OPENAI_API_KEY 或 DEEPSEEK_API_KEY，默认优先 Responses API 并落盘至 ./app/）
 pnpm dev
 
 # 2. 指定协议模式与思考强度（如 DeepSeek high），或用 --no-pwsh 禁用 pwsh 命令行工具
 pnpm dev -- --api-mode responses --reasoning high
 
-# 3. 离线模拟模式启动 TUI（零 API Key，使用内置 SimulationLLMClient）
+# 3. 离线模拟模式启动 TUI（零 API Key，使用内置 SimulationLLMClient，默认落盘至 ./app/）
 pnpm dev:sim
 
-# 4. 带持久化落盘（SQLite 记忆 + JSONL 会话 + JSONL 日志）启动离线 TUI
-pnpm dev -- --sim --db ./data/memory.sqlite --sessions-dir ./data/sessions --log-file ./data/app.jsonl
+# 4. 指定自定义配置目录，或使用 --no-persist 运行纯内存临时会话
+pnpm dev:sim -- --app-dir ./data/my-app
+pnpm dev:sim -- --no-persist
 
 # 5. 运行批量离线并发压测
 pnpm sim -- -s 12 -t 4 -c 4 -u 3 --log-file ./data/sim.jsonl

@@ -41,11 +41,12 @@ cp .env.example .env
 支持标准 OpenAI 环境变量（`OPENAI_API_KEY`、`OPENAI_BASE_URL`、`OPENAI_MODEL`），同时兼容 `DEEPSEEK_API_KEY` 自动配置（默认 `deepseek-flash`、`high` 思考档位）。协议层默认优先调用 OpenAI Responses API（`apiMode = auto`，固定 `store: false`），上游明确不支持 `/responses` 时自动降级到 Chat Completions。
 
 ```bash
-# 启动真实模型 OpenTUI 页面（非 TTY 或传 --plain 时自动回退为纯文本行模式）
+# 启动真实模型 OpenTUI 页面（默认读写 ./app/ 配置与落盘目录；非 TTY 或传 --plain 时自动回退为纯文本行模式）
 pnpm dev
 
-# 指定持久化目录（SQLite 记忆 + JSONL 会话 + JSONL 结构化日志）
-pnpm dev -- --db ./data/memory.sqlite --sessions-dir ./data/sessions --log-file ./data/app.jsonl
+# 指定自定义配置目录，或使用 --no-persist 切换为纯内存模式
+pnpm dev -- --app-dir ./custom-app
+pnpm dev:sim -- --no-persist
 
 # 运行 14 条真实模型集成、压测与高难度工程测试（含算子优化与 DAG 调度器开发）
 pnpm test:live
@@ -122,7 +123,7 @@ flowchart TB
 
 | 套件 | 命令 | 规模与覆盖范围 |
 | --- | --- | --- |
-| 离线确定性单测与压测 | `pnpm check` | **16 个 Vitest 文件 / 85 条用例 + 1 个 Bun OpenTUI 文件 / 2 条用例**（零 API Key）。涵盖核心循环、双窗口隔离、Hook、压缩写回、Steering / Follow-up 队列、SQLite 记忆、Dream 整理、JSONL 崩溃恢复、`pwsh` 安全拦截与进程中止、CJK 安全双协议流式输出、32 并发混沌浸泡和 OpenTUI 宽窄屏渲染 |
+| 离线确定性单测与压测 | `pnpm check` | **17 个 Vitest 文件 / 90 条用例 + 1 个 Bun OpenTUI 文件 / 2 条用例**（零 API Key）。涵盖核心循环、双窗口隔离、Hook、压缩写回、Steering / Follow-up 队列、SQLite 记忆、Dream 整理、`app/` 配置与全量落盘恢复、`pwsh` 安全拦截与进程中止、CJK 安全双协议流式输出、32 并发混沌浸泡和 OpenTUI 宽窄屏渲染 |
 | 真实模型全链路与工程压测 | `pnpm test:live` | **3 个文件 / 14 条用例**（实跑 `deepseek-flash` `high` + OpenAI Responses API 全过）。涵盖真实 Open-Meteo 天气链和双窗口隔离，以及跨重启检索 `.jsonl`、真实压缩与 Dream 整理。高压与工程题包含 12KB 日志截断加 503 自纠、双纪元重启浸泡、**`256×256` GEMM + Softmax 算子优化（实测 3.32x–4.61x 加速，误差 `<= 2.22e-15`）**和**从零实现并发 DAG 调度器加 Steering 强插优先级需求（7/7 -> 8/8 独立测试验真）** |
 
 ## 五、文档索引
