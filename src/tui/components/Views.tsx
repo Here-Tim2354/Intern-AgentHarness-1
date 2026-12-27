@@ -458,11 +458,25 @@ export function LogsView(props: {
 export function SessionsView(props: {
   sessions: readonly RuntimeSessionSnapshot[];
   activeSessionId: string;
+  selectedIndex: number;
+  selectedSessionId: string;
   todos: readonly TodoItem[];
   sessionsDir?: string;
   width: number;
+  onSelectSession: (index: number) => void;
+  onEnterSession: (sessionId: string) => void;
 }) {
-  const { sessions, activeSessionId, todos, sessionsDir, width } = props;
+  const {
+    sessions,
+    activeSessionId,
+    selectedIndex,
+    selectedSessionId,
+    todos,
+    sessionsDir,
+    width,
+    onSelectSession,
+    onEnterSession,
+  } = props;
   const rule = '─'.repeat(Math.max(16, width - 2));
 
   const formatSessionStatus = (status: 'idle' | 'running' | 'closed'): string =>
@@ -473,6 +487,7 @@ export function SessionsView(props: {
       <box flexDirection="row" justifyContent="space-between" width="100%">
         <text fg={THEME.text}>
           <b>会话列表（{sessions.length}）</b>
+          <span fg={THEME.textMuted}> ↑↓ 选择 · Enter 进入 · 点击切换</span>
         </text>
         <text fg={THEME.textMuted}>
           {sessionsDir ? `本地目录 ${clip(sessionsDir, 28)}` : '临时内存'}
@@ -487,18 +502,26 @@ export function SessionsView(props: {
 
       <scrollbox flexGrow={1} scrollY>
         <box flexDirection="column" width="100%">
-          {sessions.map((s) => {
+          {sessions.map((s, idx) => {
             const isCur = s.metadata.id === activeSessionId;
+            const isSelected = idx === selectedIndex;
             const td = s.resources.todo as { count?: number; pendingCount?: number } | undefined;
             return (
               <box
                 key={s.metadata.id}
                 width="100%"
-                backgroundColor={isCur ? THEME.panelRaised : undefined}
+                backgroundColor={isSelected ? THEME.panelRaised : undefined}
+                onMouseDown={() => {
+                  onSelectSession(idx);
+                  onEnterSession(s.metadata.id);
+                }}
               >
-                <text fg={isCur ? THEME.text : THEME.textSecondary} truncate>
-                  <span fg={isCur ? THEME.accent : THEME.textMuted}>{isCur ? '┃ ' : '  '}</span>
-                  {padEndCols(s.metadata.id, 14)} {padEndCols(s.metadata.title, 18)}{' '}
+                <text fg={isSelected || isCur ? THEME.text : THEME.textSecondary} truncate>
+                  <span fg={isSelected ? THEME.accent : isCur ? THEME.ok : THEME.textMuted}>
+                    {isSelected ? '▸ ' : isCur ? '● ' : '  '}
+                  </span>
+                  {padEndCols(s.metadata.id, 14)}{' '}
+                  {padEndCols(isCur ? `${s.metadata.title} [当前]` : s.metadata.title, 18)}{' '}
                   <span fg={sessionStatusColor(s.metadata.status)}>
                     {padEndCols(formatSessionStatus(s.metadata.status), 9)}{' '}
                   </span>
@@ -515,7 +538,10 @@ export function SessionsView(props: {
           <box marginTop={1} flexDirection="column" width="100%">
             <text fg={THEME.border}>{rule}</text>
             <text fg={THEME.text}>
-              <b>当前会话待办（{activeSessionId}）</b>
+              <b>
+                {selectedSessionId === activeSessionId ? '当前会话待办' : '选中会话待办'}（
+                {selectedSessionId}）
+              </b>
             </text>
             {todos.length === 0 ? (
               <text fg={THEME.textMuted}>暂无待办</text>

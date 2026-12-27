@@ -57,7 +57,7 @@ flowchart LR
 | 标签 | 展示内容 | 常用操作 |
 | --- | --- | --- |
 | `1 对话` | 欢迎页快捷示例、多行消息流与单行工具摘要，窄屏附 3 行最近动态条 | 普通回车发送或排队，运行中用 `!内容` 或 `/steer` 中途改向，用 `/abort` 停止 |
-| `2 会话` | 多窗口对话对齐表格、待发与摘要状态，以及当前对话待办 | `/new`、`/switch <id>`、`/compact`、`/close`、`/delete <id>` |
+| `2 会话` | 多窗口对话对齐表格、待发与摘要状态，以及选中对话待办 | `↑`/`↓` 选择预览，`Enter` 或点击进入对话，`/new`、`/switch <id>`、`/compact`、`/close`、`/delete <id>` |
 | `3 记忆` | 长期记忆表格、整理状态与历史对话列表 | `/memories active\|archived\|superseded\|all`、`/dream` |
 | `4 日志` | 分级运行记录表格与计数（D/I/W/E） | `/logs all\|debug\|info\|warn\|error` 按级别筛选，`PgUp`/`PgDn` 滚动 |
 

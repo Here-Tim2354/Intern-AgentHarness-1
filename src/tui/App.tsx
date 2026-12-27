@@ -36,6 +36,7 @@ export interface TuiAppProps {
   logFile?: string;
   projectPath?: string;
   dreamIntervalMin: number;
+  initialTab?: TuiTab;
   initialPaletteOpen?: boolean;
   initialDetailsExpanded?: boolean;
   onExit?: () => void;
@@ -56,6 +57,7 @@ export function TuiApp(props: TuiAppProps) {
     logFile,
     projectPath,
     dreamIntervalMin,
+    initialTab = 'chat',
     initialPaletteOpen = false,
     initialDetailsExpanded = false,
     onExit,
@@ -68,8 +70,12 @@ export function TuiApp(props: TuiAppProps) {
   const chatScrollRef = useRef<ScrollBoxRenderable | null>(null);
   const logsScrollRef = useRef<ScrollBoxRenderable | null>(null);
 
-  const [activeTab, setActiveTab] = useState<TuiTab>('chat');
+  const [activeTab, setActiveTab] = useState<TuiTab>(initialTab);
   const [activeSessionId, setActiveSessionId] = useState<string>(initialSessionId);
+  const [selectedSessionIndex, setSelectedSessionIndex] = useState<number>(() => {
+    const idx = runtime.listSessions().findIndex((s) => s.metadata.id === initialSessionId);
+    return Math.max(idx, 0);
+  });
   const [inputValue, setInputValue] = useState<string>('');
   const [inputKey, setInputKey] = useState<number>(0);
   const [history, setHistory] = useState<string[]>([]);
@@ -95,6 +101,40 @@ export function TuiApp(props: TuiAppProps) {
   const refresh = useCallback(() => {
     setTick((n) => n + 1);
   }, []);
+
+  const allSessions = useMemo(() => {
+    void tick;
+    return runtime.listSessions();
+  }, [runtime, tick]);
+
+  const clampedSessionIndex =
+    allSessions.length === 0 ? 0 : Math.min(selectedSessionIndex, allSessions.length - 1);
+
+  const switchToTab = useCallback(
+    (nextTab: TuiTab) => {
+      if (nextTab === 'sessions') {
+        const idx = allSessions.findIndex((s) => s.metadata.id === activeSessionId);
+        setSelectedSessionIndex(Math.max(idx, 0));
+      }
+      setActiveTab(nextTab);
+    },
+    [activeSessionId, allSessions],
+  );
+
+  const enterSession = useCallback(
+    (sessionId: string) => {
+      try {
+        const snap = runtime.getSession(sessionId);
+        setActiveSessionId(snap.metadata.id);
+        setActiveTab('chat');
+        setNotice(`已进入会话 ${snap.metadata.id}（${snap.metadata.title}）`);
+        refresh();
+      } catch (err) {
+        setNotice(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [refresh, runtime],
+  );
 
   const toggleAllDetails = useCallback((next?: boolean) => {
     setShowDetails((prev) => {
@@ -245,18 +285,18 @@ export function TuiApp(props: TuiAppProps) {
         const arg = line.slice('/tab'.length).trim();
         const byNum = Number(arg);
         if (byNum >= 1 && byNum <= TABS.length) {
-          setActiveTab(TABS[byNum - 1]!.id);
+          switchToTab(TABS[byNum - 1]!.id);
           return;
         }
         const matched = TABS.find((t) => t.id === arg);
         if (matched) {
-          setActiveTab(matched.id);
+          switchToTab(matched.id);
         }
         return;
       }
 
       if (line === '/sessions' || line === '/todos') {
-        setActiveTab('sessions');
+        switchToTab('sessions');
         setNotice('已切至会话与待办');
         refresh();
         return;
@@ -267,7 +307,7 @@ export function TuiApp(props: TuiAppProps) {
         if (arg === 'all' || arg === 'active' || arg === 'archived' || arg === 'superseded') {
           setMemFilter(arg);
         }
-        setActiveTab('memory');
+        switchToTab('memory');
         setNotice('已切至记忆页');
         refresh();
         return;
@@ -283,7 +323,7 @@ export function TuiApp(props: TuiAppProps) {
             logger.setMinLevel('debug');
           }
         }
-        setActiveTab('logs');
+        switchToTab('logs');
         setNotice(`日志筛选：${arg || logFilter}`);
         refresh();
         return;
@@ -450,6 +490,7 @@ export function TuiApp(props: TuiAppProps) {
       refresh,
       resetInput,
       runtime,
+      switchToTab,
       toggleAllDetails,
     ],
   );
@@ -479,6 +520,18 @@ export function TuiApp(props: TuiAppProps) {
   const handleComposerSubmit = useCallback(
     (val: string) => {
       const candidate = val || inputValue;
+      if (
+        !candidate.trim() &&
+        activeTab === 'sessions' &&
+        !paletteOpen &&
+        slashMatches.length === 0
+      ) {
+        const picked = allSessions[clampedSessionIndex];
+        if (picked) {
+          enterSession(picked.metadata.id);
+        }
+        return;
+      }
       if (slashMatches.length > 0) {
         const exact = slashMatches.find((c) => c.slash.trim() === candidate.trim());
         if (!exact) {
@@ -491,7 +544,18 @@ export function TuiApp(props: TuiAppProps) {
       }
       void handleSubmit(candidate);
     },
-    [handleSubmit, inputValue, runCommandItem, slashIndex, slashMatches],
+    [
+      activeTab,
+      allSessions,
+      clampedSessionIndex,
+      enterSession,
+      handleSubmit,
+      inputValue,
+      paletteOpen,
+      runCommandItem,
+      slashIndex,
+      slashMatches,
+    ],
   );
 
   useKeyboard((key) => {
@@ -596,7 +660,21 @@ export function TuiApp(props: TuiAppProps) {
       }
       const idx = TABS.findIndex((t) => t.id === activeTab);
       const delta = key.shift ? -1 : 1;
-      setActiveTab(TABS[(idx + delta + TABS.length) % TABS.length]!.id);
+      switchToTab(TABS[(idx + delta + TABS.length) % TABS.length]!.id);
+      return;
+    }
+
+    if (
+      activeTab === 'sessions' &&
+      slashMatches.length === 0 &&
+      !inputValue &&
+      (key.name === 'return' || key.name === 'enter')
+    ) {
+      const picked = allSessions[clampedSessionIndex];
+      if (picked) {
+        key.preventDefault();
+        enterSession(picked.metadata.id);
+      }
       return;
     }
 
@@ -604,6 +682,15 @@ export function TuiApp(props: TuiAppProps) {
       if (slashMatches.length > 0) {
         key.preventDefault();
         setSlashIndex((i) => (i - 1 + slashMatches.length) % slashMatches.length);
+        return;
+      }
+      if (activeTab === 'sessions' && !inputValue) {
+        if (allSessions.length === 0) return;
+        key.preventDefault();
+        setSelectedSessionIndex(
+          (i) =>
+            (Math.min(i, allSessions.length - 1) - 1 + allSessions.length) % allSessions.length,
+        );
         return;
       }
       if (history.length === 0) return;
@@ -618,6 +705,14 @@ export function TuiApp(props: TuiAppProps) {
       if (slashMatches.length > 0) {
         key.preventDefault();
         setSlashIndex((i) => (i + 1) % slashMatches.length);
+        return;
+      }
+      if (activeTab === 'sessions' && !inputValue) {
+        if (allSessions.length === 0) return;
+        key.preventDefault();
+        setSelectedSessionIndex(
+          (i) => (Math.min(i, allSessions.length - 1) + 1) % allSessions.length,
+        );
         return;
       }
       if (historyCursor === -1) return;
@@ -638,11 +733,6 @@ export function TuiApp(props: TuiAppProps) {
     void tick;
     return runtime.getSession(activeSessionId);
   }, [activeSessionId, runtime, tick]);
-
-  const allSessions = useMemo(() => {
-    void tick;
-    return runtime.listSessions();
-  }, [runtime, tick]);
 
   const isBusy = snapshot.metadata.status === 'running';
 
@@ -675,6 +765,12 @@ export function TuiApp(props: TuiAppProps) {
     void tick;
     return todoStore.list(activeSessionId);
   }, [activeSessionId, tick, todoStore]);
+
+  const selectedSessionId = allSessions[clampedSessionIndex]?.metadata.id ?? activeSessionId;
+  const selectedTodos = useMemo(() => {
+    void tick;
+    return todoStore.list(selectedSessionId);
+  }, [selectedSessionId, tick, todoStore]);
 
   const memories = useMemo(() => {
     void tick;
@@ -836,9 +932,13 @@ export function TuiApp(props: TuiAppProps) {
             <SessionsView
               sessions={allSessions}
               activeSessionId={activeSessionId}
-              todos={todos}
+              selectedIndex={clampedSessionIndex}
+              selectedSessionId={selectedSessionId}
+              todos={selectedTodos}
               sessionsDir={sessionsDir}
               width={mainWidth}
+              onSelectSession={setSelectedSessionIndex}
+              onEnterSession={enterSession}
             />
           )}
           {activeTab === 'memory' && (
@@ -898,7 +998,9 @@ export function TuiApp(props: TuiAppProps) {
             placeholder={
               snapshot.metadata.status === 'running'
                 ? '补充要求会自动排队，!内容 可中途改向，/abort 停止'
-                : '输入消息或 / 指令，按 Ctrl+P 打开命令面板'
+                : activeTab === 'sessions'
+                  ? '↑↓ 选择会话 · Enter 进入 · 或直接输入消息/指令'
+                  : '输入消息或 / 指令，按 Ctrl+P 打开命令面板'
             }
             backgroundColor={THEME.panel}
             focusedBackgroundColor={THEME.panel}

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { testRender } from '@opentui/react/test-utils';
+import { act } from 'react';
 import { createDefaultRuntime } from '../src/runtime/index.js';
 import { SimulationLLMClient } from '../src/simulation/index.js';
 import { MockWeatherProvider } from '../src/tools/weather.js';
@@ -291,6 +292,68 @@ describe('OpenTUI 页面渲染校验', () => {
         expect(frame).toContain('└');
         expect(frame).toContain('const ok = true;');
         expect(frame).not.toContain('**加粗**');
+      } finally {
+        renderer.destroy();
+      }
+    } finally {
+      runtime.dispose();
+      logger.close();
+    }
+  });
+
+  it('在会话页支持上下键预览待办并按 Enter 进入选中会话', async () => {
+    const { runtime, todoStore, memoryStore, sessionStore, logger } = createDefaultRuntime({
+      llm: new SimulationLLMClient({ latencyMs: 1 }),
+      weatherProvider: new MockWeatherProvider(),
+      pwsh: false,
+    });
+
+    try {
+      runtime.createSession({ id: 'win-1', userId: 'tim', title: '工作窗口' });
+      runtime.createSession({ id: 'win-2', userId: 'tim', title: '研究窗口' });
+      todoStore.add('win-1', '整理周报');
+      todoStore.add('win-2', '阅读论文');
+      await runtime.chat('win-2', '帮我算一下 9*9');
+
+      const { renderer, renderOnce, captureCharFrame, mockInput } = await testRender(
+        <TuiApp
+          runtime={runtime}
+          todoStore={todoStore}
+          memoryStore={memoryStore}
+          sessionStore={sessionStore}
+          logger={logger}
+          initialSessionId="win-1"
+          initialTab="sessions"
+          mode="sim"
+          dbPath=":memory:"
+          dreamIntervalMin={30}
+        />,
+        { width: 120, height: 30 },
+      );
+
+      try {
+        await renderOnce();
+        const initialFrame = captureCharFrame();
+        expect(initialFrame).toContain('▸ win-1');
+        expect(initialFrame).toContain('整理周报');
+        expect(initialFrame).toContain('↑↓ 选择 · Enter 进入');
+
+        await act(async () => {
+          mockInput.pressArrow('down');
+        });
+        await renderOnce();
+        const movedFrame = captureCharFrame();
+        expect(movedFrame).toContain('▸ win-2');
+        expect(movedFrame).toContain('选中会话待办（win-2）');
+        expect(movedFrame).toContain('阅读论文');
+
+        await act(async () => {
+          mockInput.pressEnter();
+        });
+        await renderOnce();
+        const enteredFrame = captureCharFrame();
+        expect(enteredFrame).toContain('已进入会话 win-2');
+        expect(enteredFrame).toContain('81');
       } finally {
         renderer.destroy();
       }
