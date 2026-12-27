@@ -76,10 +76,32 @@ export function wrapText(text: string, maxCols: number): string[] {
   return lines.length > 0 ? lines : [''];
 }
 
+export function prettyFormatPayload(text: string): string {
+  const trimmed = text.trim();
+  if (!trimmed) return '';
+  if (
+    (trimmed.startsWith('{') && trimmed.endsWith('}')) ||
+    (trimmed.startsWith('[') && trimmed.endsWith(']'))
+  ) {
+    try {
+      return JSON.stringify(JSON.parse(trimmed), null, 2);
+    } catch {
+      return trimmed;
+    }
+  }
+  return trimmed;
+}
+
 export type ChatBlock =
   | {
       kind: 'user';
       key: string;
+      lines: string[];
+    }
+  | {
+      kind: 'thought';
+      key: string;
+      preview: string;
       lines: string[];
     }
   | {
@@ -92,13 +114,16 @@ export type ChatBlock =
       kind: 'tool_group';
       key: string;
       toolName: string;
+      rawArgs: string;
       argsPreview: string;
       status: 'ok' | 'error' | 'pending';
+      fullResult: string;
       resultPreview: string;
     }
   | {
       kind: 'summary';
       key: string;
+      preview: string;
       lines: string[];
     };
 
@@ -134,7 +159,8 @@ export function buildChatBlocks(
       blocks.push({
         kind: 'summary',
         key,
-        lines: wrapText(cleaned, Math.max(20, contentWidth - 4)).slice(0, 6),
+        preview: clip(cleaned, Math.max(20, contentWidth - 16)),
+        lines: wrapText(cleaned, Math.max(20, contentWidth - 4)),
       });
       continue;
     }
@@ -149,19 +175,33 @@ export function buildChatBlocks(
     }
 
     if (msg.role === 'assistant') {
+      if (msg.thought?.trim()) {
+        const thoughtText = msg.thought.trim();
+        blocks.push({
+          kind: 'thought',
+          key: `${key}-thought`,
+          preview: clip(thoughtText, Math.max(16, contentWidth - 16)),
+          lines: wrapText(thoughtText, Math.max(20, contentWidth - 6)),
+        });
+      }
+
       if (msg.toolCalls?.length) {
         for (const call of msg.toolCalls) {
           pairedCallIds.add(call.id);
           const result = toolResultById.get(call.id);
+          const rawArgs = prettyFormatPayload(call.rawArguments || '{}');
+          const fullResult = result ? prettyFormatPayload(result.content) : '执行中…';
           blocks.push({
             kind: 'tool_group',
             key: `${key}-${call.id}`,
             toolName: call.name,
+            rawArgs,
             argsPreview: clip(
               call.rawArguments || '{}',
               Math.max(16, Math.floor(contentWidth * 0.35)),
             ),
             status: result ? (result.isError ? 'error' : 'ok') : 'pending',
+            fullResult,
             resultPreview: result
               ? clip(result.content, Math.max(18, Math.floor(contentWidth * 0.45)))
               : '执行中…',
@@ -189,12 +229,16 @@ export function buildChatBlocks(
 
     if (msg.role === 'tool' && !pairedCallIds.has(msg.toolCallId)) {
       const meta = callArgsById.get(msg.toolCallId);
+      const rawArgs = prettyFormatPayload(meta?.rawArgs ?? '{}');
+      const fullResult = prettyFormatPayload(msg.content);
       blocks.push({
         kind: 'tool_group',
         key,
         toolName: msg.toolName,
+        rawArgs,
         argsPreview: clip(meta?.rawArgs ?? '{}', 24),
         status: msg.isError ? 'error' : 'ok',
+        fullResult,
         resultPreview: clip(msg.content, Math.max(20, contentWidth - 28)),
       });
     }

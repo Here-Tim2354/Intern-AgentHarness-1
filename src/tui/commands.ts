@@ -102,6 +102,15 @@ export const COMMANDS: readonly CommandItem[] = [
     mode: 'instant',
   },
   {
+    id: 'toggle-details',
+    slash: '/details',
+    title: '展开或收起过程详情',
+    category: '视图',
+    description: '显示或隐藏思考过程、工具参数与完整结果',
+    shortcut: 'Ctrl+O',
+    mode: 'instant',
+  },
+  {
     id: 'toggle-sidebar',
     slash: '/sidebar',
     title: '切换右侧状态栏',

@@ -23,6 +23,10 @@ export function ChatView(props: {
   streamingReasoning?: string;
   spinnerFrame: string;
   showSidebar: boolean;
+  showDetails: boolean;
+  isBlockExpanded: (key: string) => boolean;
+  onToggleBlock: (key: string) => void;
+  onToggleAllDetails: () => void;
   recentLogs: readonly LogEntry[];
   logCounts: { debug: number; info: number; warn: number; error: number };
 }) {
@@ -35,12 +39,19 @@ export function ChatView(props: {
     streamingReasoning = '',
     spinnerFrame,
     showSidebar,
+    showDetails,
+    isBlockExpanded,
+    onToggleBlock,
+    onToggleAllDetails,
     recentLogs,
     logCounts,
   } = props;
   const showCompactLogStrip = !showSidebar;
   const rule = '─'.repeat(Math.max(16, width - 2));
   const streamLines = streamingText ? wrapText(streamingText, Math.max(20, width - 8)) : [];
+  const streamReasoningLines = streamingReasoning
+    ? wrapText(streamingReasoning, Math.max(20, width - 8))
+    : [];
 
   return (
     <box flexDirection="column" flexGrow={1} justifyContent="space-between" paddingX={1}>
@@ -103,16 +114,92 @@ export function ChatView(props: {
                 );
               }
 
+              if (b.kind === 'thought') {
+                const expanded = isBlockExpanded(b.key);
+                return (
+                  <box
+                    key={b.key}
+                    flexDirection="column"
+                    marginTop={1}
+                    paddingLeft={1}
+                    border={['left']}
+                    borderStyle="single"
+                    borderColor={expanded ? THEME.borderFocus : THEME.border}
+                    width="100%"
+                  >
+                    <box
+                      flexDirection="row"
+                      justifyContent="space-between"
+                      width="100%"
+                      onMouseDown={() => onToggleBlock(b.key)}
+                    >
+                      <text fg={THEME.textMuted} truncate>
+                        <span fg={THEME.borderFocus}>{expanded ? '▼' : '▶'}</span> 思考过程
+                        {!expanded && b.preview ? `  ${b.preview}` : ''}
+                      </text>
+                      {expanded ? <text fg={THEME.textMuted}>收起</text> : null}
+                    </box>
+                    {expanded ? (
+                      <text fg={THEME.textSecondary} selectable wrapMode="word">
+                        {b.lines.join('\n')}
+                      </text>
+                    ) : null}
+                  </box>
+                );
+              }
+
               if (b.kind === 'tool_group') {
+                const expanded = isBlockExpanded(b.key);
                 const dotColor =
                   b.status === 'ok' ? THEME.ok : b.status === 'error' ? THEME.error : THEME.warn;
                 const statusLabel =
                   b.status === 'ok' ? '完成' : b.status === 'error' ? '失败' : '进行中';
-                const innerBudget = Math.max(20, width - 6);
-                const prefixWidth = b.toolName.length + displayWidth(statusLabel) + 6;
+
+                if (expanded) {
+                  const detailWidth = Math.max(20, width - 8);
+                  const argsLines = wrapText(b.rawArgs, detailWidth);
+                  const resultLines = wrapText(b.fullResult, detailWidth);
+                  return (
+                    <box
+                      key={b.key}
+                      flexDirection="column"
+                      paddingLeft={1}
+                      paddingRight={1}
+                      border={['left']}
+                      borderStyle="single"
+                      borderColor={THEME.borderFocus}
+                      backgroundColor={THEME.panel}
+                      width="100%"
+                    >
+                      <box
+                        flexDirection="row"
+                        justifyContent="space-between"
+                        width="100%"
+                        onMouseDown={() => onToggleBlock(b.key)}
+                      >
+                        <text fg={THEME.textSecondary} truncate>
+                          <span fg={THEME.borderFocus}>▼</span> <span fg={dotColor}>●</span>{' '}
+                          <b>{b.toolName}</b> <span fg={dotColor}>{statusLabel}</span>
+                        </text>
+                        <text fg={THEME.textMuted}>点击收起</text>
+                      </box>
+                      <text fg={THEME.textMuted}>参数</text>
+                      <text fg={THEME.textSecondary} selectable wrapMode="char">
+                        {argsLines.join('\n')}
+                      </text>
+                      <text fg={THEME.textMuted}>结果</text>
+                      <text fg={THEME.text} selectable wrapMode="char">
+                        {resultLines.join('\n')}
+                      </text>
+                    </box>
+                  );
+                }
+
+                const innerBudget = Math.max(20, width - 8);
+                const prefixWidth = b.toolName.length + displayWidth(statusLabel) + 8;
                 const remaining = Math.max(0, innerBudget - prefixWidth);
                 const argsText =
-                  remaining >= 14 ? clip(b.argsPreview, Math.floor(remaining * 0.46)) : '';
+                  remaining >= 14 ? clip(b.argsPreview, Math.floor(remaining * 0.44)) : '';
                 const resultBudget = Math.max(0, remaining - (argsText ? argsText.length + 4 : 0));
                 const resultText = resultBudget >= 8 ? clip(b.resultPreview, resultBudget) : '';
                 return (
@@ -123,9 +210,10 @@ export function ChatView(props: {
                     borderStyle="single"
                     borderColor={THEME.border}
                     width="100%"
+                    onMouseDown={() => onToggleBlock(b.key)}
                   >
                     <text fg={THEME.textMuted} truncate>
-                      <span fg={dotColor}>●</span>{' '}
+                      <span fg={THEME.borderFocus}>▶</span> <span fg={dotColor}>●</span>{' '}
                       <span fg={THEME.textSecondary}>{b.toolName}</span>
                       {argsText ? <span fg={THEME.textMuted}>({argsText})</span> : null}
                       {'  '}
@@ -137,6 +225,9 @@ export function ChatView(props: {
               }
 
               if (b.kind === 'summary') {
+                const collapsible = b.lines.length > 3;
+                const expanded = !collapsible || isBlockExpanded(b.key);
+                const visibleLines = expanded ? b.lines : b.lines.slice(0, 3);
                 return (
                   <box
                     key={b.key}
@@ -148,9 +239,20 @@ export function ChatView(props: {
                     borderColor={THEME.borderFocus}
                     width="100%"
                   >
-                    <text fg={THEME.textMuted}>对话摘要</text>
+                    <box
+                      flexDirection="row"
+                      justifyContent="space-between"
+                      width="100%"
+                      onMouseDown={collapsible ? () => onToggleBlock(b.key) : undefined}
+                    >
+                      <text fg={THEME.textMuted}>
+                        {collapsible ? `${expanded ? '▼' : '▶'} ` : ''}对话摘要
+                        {collapsible && !expanded ? `（共 ${b.lines.length} 行，点击展开）` : ''}
+                      </text>
+                      {collapsible && expanded ? <text fg={THEME.textMuted}>收起</text> : null}
+                    </box>
                     <text fg={THEME.textSecondary} selectable wrapMode="word">
-                      {b.lines.join('\n')}
+                      {visibleLines.join('\n')}
                     </text>
                   </box>
                 );
@@ -173,16 +275,45 @@ export function ChatView(props: {
 
             {streamingText ? (
               <box flexDirection="column" marginTop={1} paddingLeft={1} width="100%">
+                {streamingReasoning ? (
+                  showDetails ? (
+                    <box
+                      flexDirection="column"
+                      paddingLeft={1}
+                      border={['left']}
+                      borderStyle="single"
+                      borderColor={THEME.borderFocus}
+                      width="100%"
+                    >
+                      <box
+                        flexDirection="row"
+                        justifyContent="space-between"
+                        width="100%"
+                        onMouseDown={onToggleAllDetails}
+                      >
+                        <text fg={THEME.textMuted}>
+                          <span fg={THEME.borderFocus}>▼</span> 思考过程
+                        </text>
+                        <text fg={THEME.textMuted}>Ctrl+O 收起</text>
+                      </box>
+                      <text fg={THEME.textSecondary} selectable wrapMode="char">
+                        {streamReasoningLines.join('\n')}
+                      </text>
+                    </box>
+                  ) : (
+                    <box flexDirection="row" width="100%" onMouseDown={onToggleAllDetails}>
+                      <text fg={THEME.textMuted} truncate>
+                        <span fg={THEME.borderFocus}>▶</span> 思考：
+                        {clip(streamingReasoning, Math.max(16, width - 22))}（Ctrl+O 展开）
+                      </text>
+                    </box>
+                  )
+                ) : null}
                 <box flexDirection="row" gap={1}>
                   <text fg={THEME.accent}>{spinnerFrame}</text>
                   <text fg={THEME.textSecondary}>
                     <b>Agent</b>
                   </text>
-                  {streamingReasoning ? (
-                    <text fg={THEME.textMuted} truncate>
-                      {clip(streamingReasoning, Math.max(16, width - 22))}
-                    </text>
-                  ) : null}
                 </box>
                 <text fg={THEME.text} selectable wrapMode="char">
                   {streamLines.join('\n')}
@@ -190,14 +321,47 @@ export function ChatView(props: {
                 </text>
               </box>
             ) : isBusy ? (
-              <box flexDirection="row" marginTop={1} paddingLeft={1}>
-                <text fg={THEME.accent}>{spinnerFrame}</text>
-                <text fg={THEME.textSecondary}>
-                  {streamingReasoning
-                    ? ` 思考：${clip(streamingReasoning, Math.max(16, width - 14))}`
-                    : ' 正在思考…'}
-                </text>
-              </box>
+              streamingReasoning && showDetails ? (
+                <box
+                  flexDirection="column"
+                  marginTop={1}
+                  paddingLeft={1}
+                  border={['left']}
+                  borderStyle="single"
+                  borderColor={THEME.borderFocus}
+                  width="100%"
+                >
+                  <box
+                    flexDirection="row"
+                    justifyContent="space-between"
+                    width="100%"
+                    onMouseDown={onToggleAllDetails}
+                  >
+                    <text fg={THEME.textMuted}>
+                      <span fg={THEME.accent}>{spinnerFrame}</span>{' '}
+                      <span fg={THEME.borderFocus}>▼</span> 思考过程
+                    </text>
+                    <text fg={THEME.textMuted}>Ctrl+O 收起</text>
+                  </box>
+                  <text fg={THEME.textSecondary} selectable wrapMode="char">
+                    {streamReasoningLines.join('\n')}
+                  </text>
+                </box>
+              ) : (
+                <box
+                  flexDirection="row"
+                  marginTop={1}
+                  paddingLeft={1}
+                  onMouseDown={streamingReasoning ? onToggleAllDetails : undefined}
+                >
+                  <text fg={THEME.accent}>{spinnerFrame}</text>
+                  <text fg={THEME.textSecondary} truncate>
+                    {streamingReasoning
+                      ? ` ▶ 思考：${clip(streamingReasoning, Math.max(16, width - 26))}（Ctrl+O 展开）`
+                      : ' 正在思考…'}
+                  </text>
+                </box>
+              )
             ) : null}
           </box>
         </scrollbox>

@@ -37,6 +37,7 @@ export interface TuiAppProps {
   projectPath?: string;
   dreamIntervalMin: number;
   initialPaletteOpen?: boolean;
+  initialDetailsExpanded?: boolean;
   onExit?: () => void;
 }
 
@@ -56,6 +57,7 @@ export function TuiApp(props: TuiAppProps) {
     projectPath,
     dreamIntervalMin,
     initialPaletteOpen = false,
+    initialDetailsExpanded = false,
     onExit,
   } = props;
 
@@ -76,6 +78,8 @@ export function TuiApp(props: TuiAppProps) {
   const [logFilter, setLogFilter] = useState<LogLevel | 'all'>('all');
   const [memFilter, setMemFilter] = useState<MemoryStatus | 'all'>('active');
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(true);
+  const [showDetails, setShowDetails] = useState<boolean>(initialDetailsExpanded);
+  const [blockOverrides, setBlockOverrides] = useState<Record<string, boolean>>({});
   const [paletteOpen, setPaletteOpen] = useState<boolean>(initialPaletteOpen);
   const [paletteQuery, setPaletteQuery] = useState<string>('');
   const [paletteIndex, setPaletteIndex] = useState<number>(0);
@@ -91,6 +95,32 @@ export function TuiApp(props: TuiAppProps) {
   const refresh = useCallback(() => {
     setTick((n) => n + 1);
   }, []);
+
+  const toggleAllDetails = useCallback((next?: boolean) => {
+    setShowDetails((prev) => {
+      const target = next ?? !prev;
+      setNotice(
+        target ? '已展开全部思考过程与工具结果' : '已收起过程详情（Ctrl+O 或点击条目可展开）',
+      );
+      return target;
+    });
+    setBlockOverrides({});
+  }, []);
+
+  const isBlockExpanded = useCallback(
+    (key: string) => blockOverrides[key] ?? showDetails,
+    [blockOverrides, showDetails],
+  );
+
+  const toggleBlock = useCallback(
+    (key: string) => {
+      setBlockOverrides((prev) => {
+        const current = prev[key] ?? showDetails;
+        return { ...prev, [key]: !current };
+      });
+    },
+    [showDetails],
+  );
 
   const resetInput = useCallback((nextValue = '') => {
     setInputValue(nextValue);
@@ -187,9 +217,26 @@ export function TuiApp(props: TuiAppProps) {
         return;
       }
 
+      if (
+        line === '/details' ||
+        line.startsWith('/details ') ||
+        line === '/expand' ||
+        line.startsWith('/expand ')
+      ) {
+        const arg = line.split(/\s+/)[1]?.toLowerCase();
+        if (arg === 'on' || arg === 'show' || arg === 'open') {
+          toggleAllDetails(true);
+        } else if (arg === 'off' || arg === 'hide' || arg === 'close') {
+          toggleAllDetails(false);
+        } else {
+          toggleAllDetails();
+        }
+        return;
+      }
+
       if (line === '/help') {
         setNotice(
-          'Ctrl+P 命令面板 · Ctrl+B 侧栏 · Tab 切页 · PgUp/PgDn 滚动 · !内容 中途改向 · /abort 停止',
+          'Ctrl+P 命令面板 · Ctrl+O 详情 · Ctrl+B 侧栏 · Tab 切页 · !内容 改向 · /abort 停止',
         );
         return;
       }
@@ -394,7 +441,17 @@ export function TuiApp(props: TuiAppProps) {
         refresh();
       }
     },
-    [activeSessionId, handleExit, logFilter, logger, projectPath, refresh, resetInput, runtime],
+    [
+      activeSessionId,
+      handleExit,
+      logFilter,
+      logger,
+      projectPath,
+      refresh,
+      resetInput,
+      runtime,
+      toggleAllDetails,
+    ],
   );
 
   const runCommandItem = useCallback(
@@ -459,6 +516,12 @@ export function TuiApp(props: TuiAppProps) {
     if (key.ctrl && key.name === 'b') {
       key.preventDefault();
       setSidebarOpen((v) => !v);
+      return;
+    }
+
+    if (key.ctrl && key.name === 'o') {
+      key.preventDefault();
+      toggleAllDetails();
       return;
     }
 
@@ -751,6 +814,10 @@ export function TuiApp(props: TuiAppProps) {
               streamingReasoning={streamingReasoning}
               spinnerFrame={spinnerFrame}
               showSidebar={showSidebar}
+              showDetails={showDetails}
+              isBlockExpanded={isBlockExpanded}
+              onToggleBlock={toggleBlock}
+              onToggleAllDetails={() => toggleAllDetails()}
               recentLogs={recentLogs}
               logCounts={logCounts}
             />
@@ -859,12 +926,12 @@ export function TuiApp(props: TuiAppProps) {
         width="100%"
       >
         <text fg={notice ? THEME.textSecondary : THEME.textMuted} truncate>
-          {clip(footerMeta, Math.max(20, termWidth - (termWidth >= 100 ? 48 : 30)))}
+          {clip(footerMeta, Math.max(20, termWidth - (termWidth >= 108 ? 60 : 42)))}
         </text>
         <text fg={THEME.textMuted}>
-          {termWidth >= 100
-            ? 'Ctrl+P 命令 · Ctrl+B 侧栏 · Tab 切页 · Ctrl+C 退出'
-            : 'Ctrl+P 命令 · Tab 切页 · Ctrl+C 退出'}
+          {termWidth >= 108
+            ? 'Ctrl+P 命令 · Ctrl+O 详情 · Ctrl+B 侧栏 · Tab 切页 · Ctrl+C 退出'
+            : 'Ctrl+P 命令 · Ctrl+O 详情 · Tab 切页 · Ctrl+C 退出'}
         </text>
       </box>
 

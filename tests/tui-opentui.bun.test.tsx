@@ -4,6 +4,8 @@ import { createDefaultRuntime } from '../src/runtime/index.js';
 import { SimulationLLMClient } from '../src/simulation/index.js';
 import { MockWeatherProvider } from '../src/tools/weather.js';
 import { TuiApp } from '../src/tui/App.js';
+import { filterCommands } from '../src/tui/commands.js';
+import type { LLMClient } from '../src/types/index.js';
 
 describe('OpenTUI 页面渲染校验', () => {
   it('渲染顶栏、4 个用户功能标签、右侧状态栏、对话消息与单行工具摘要', async () => {
@@ -48,10 +50,107 @@ describe('OpenTUI 页面渲染校验', () => {
         expect(frame).toContain('最近动态');
         expect(frame).toContain('42');
         expect(frame).toContain('就绪');
+        expect(frame).toContain('▶');
         expect(frame).not.toContain('压测');
         expect(frame).not.toContain('[SIM]');
       } finally {
         renderer.destroy();
+      }
+    } finally {
+      runtime.dispose();
+      logger.close();
+    }
+  });
+
+  it('支持展开模型思考过程与完整工具调用参数和结果', async () => {
+    let callCount = 0;
+    const thinkingLLM: LLMClient = {
+      async chat() {
+        callCount += 1;
+        if (callCount === 1) {
+          return {
+            reasoning: '先调用计算器核验表达式 12*8，再向用户给出精确答案。',
+            content: null,
+            toolCalls: [
+              {
+                id: 'call-calc-1',
+                name: 'calculator',
+                arguments: JSON.stringify({ expression: '12*8' }),
+              },
+            ],
+            finishReason: 'tool_calls',
+          };
+        }
+        return {
+          reasoning: '计算器已返回 96，可以直接回复。',
+          content: '12 * 8 的结果是 96。',
+          toolCalls: [],
+          finishReason: 'stop',
+        };
+      },
+    };
+
+    const { runtime, todoStore, memoryStore, sessionStore, logger } = createDefaultRuntime({
+      llm: thinkingLLM,
+      weatherProvider: new MockWeatherProvider(),
+      pwsh: false,
+    });
+
+    try {
+      runtime.createSession({ id: 'win-1', userId: 'tim', title: '详情窗口' });
+      await runtime.chat('win-1', '计算 12*8');
+
+      const collapsed = await testRender(
+        <TuiApp
+          runtime={runtime}
+          todoStore={todoStore}
+          memoryStore={memoryStore}
+          sessionStore={sessionStore}
+          logger={logger}
+          initialSessionId="win-1"
+          mode="live"
+          dbPath=":memory:"
+          dreamIntervalMin={30}
+        />,
+        { width: 120, height: 32 },
+      );
+      try {
+        await collapsed.renderOnce();
+        const frame = collapsed.captureCharFrame();
+        expect(frame).toContain('▶ 思考过程');
+        expect(frame).toContain('▶ ● calculator');
+        expect(frame).not.toContain('点击收起');
+      } finally {
+        collapsed.renderer.destroy();
+      }
+
+      const expanded = await testRender(
+        <TuiApp
+          runtime={runtime}
+          todoStore={todoStore}
+          memoryStore={memoryStore}
+          sessionStore={sessionStore}
+          logger={logger}
+          initialSessionId="win-1"
+          mode="live"
+          dbPath=":memory:"
+          dreamIntervalMin={30}
+          initialDetailsExpanded
+        />,
+        { width: 120, height: 36 },
+      );
+      try {
+        await expanded.renderOnce();
+        const frame = expanded.captureCharFrame();
+        expect(frame).toContain('▼ 思考过程');
+        expect(frame).toContain('先调用计算器核验表达式 12*8');
+        expect(frame).toContain('参数');
+        expect(frame).toContain('结果');
+        expect(frame).toContain('"expression": "12*8"');
+        expect(frame).toContain('"result": 96');
+        expect(frame).toContain('计算器已返回 96');
+      } finally {
+        expanded.renderer.destroy();
       }
     } finally {
       runtime.dispose();
@@ -91,8 +190,9 @@ describe('OpenTUI 页面渲染校验', () => {
         expect(paletteFrame).toContain('命令面板');
         expect(paletteFrame).toContain('新建对话');
         expect(paletteFrame).toContain('切到日志页');
-        expect(paletteFrame).toContain('1/15');
+        expect(paletteFrame).toContain('1/16');
         expect(paletteFrame).not.toContain('压测');
+        expect(filterCommands('details')[0]?.title).toBe('展开或收起过程详情');
       } finally {
         paletteSetup.renderer.destroy();
       }
