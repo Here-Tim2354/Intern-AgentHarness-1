@@ -22,7 +22,7 @@ flowchart TD
     MAX -- 是 --> STOP["写入上限中止回复并退出"]
     MAX -- 否 --> TS["turn_start: 合并待投递消息并记录 steerBaseline"]
     TS --> BL["before_llm_request: Hook 裁剪/压缩/注入"]
-    BL --> RACE["调用 llm.chat 并与 Steering 抢占竞态"]
+    BL --> RACE["调用 llm.stream 或 llm.chat 并与 Steering 抢占竞态"]
 
     RACE -- 抢占点 A: 被 Steering 强打断 --> STEER_LLM["中止请求，写入 steered 标记，拉取 steering 队列"]
     STEER_LLM --> INNER

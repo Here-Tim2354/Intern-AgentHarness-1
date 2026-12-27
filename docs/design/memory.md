@@ -115,7 +115,7 @@ flowchart TD
 
 | 控制维度 | 主对话循环 (`core`) | 记忆整理循环 (`memory_dream`) |
 | --- | --- | --- |
-| 工具范围隔离 | `todo`、`calculator`、`weather`、`memory` | 使用独立 `ToolRegistry`，仅暴露 `memory_dream`，完全屏蔽业务与外部工具 |
+| 工具范围隔离 | `todo`、`calculator`、`weather`、`memory`、`pwsh` | 使用独立 `ToolRegistry`，仅暴露 `memory_dream`，完全屏蔽业务与外部工具 |
 | 可执行动作 | `list`、`search`、`read`、`save`、`update`、`supersede`、`delete`，以及历史会话 `list_sessions`、`search_sessions`、`read_session` | 完整记忆增删查改与整理（`list`、`search`、`read`、`save`、`update`、`delete`、`merge`、`supersede`、`archive`、`promote`），外加同作用域历史会话只读查阅（`list_sessions`、`search_sessions`、`read_session`） |
 | 作用域硬隔离 | 按 `userId` 与「当前项目 + 全局」访问，禁止跨其他项目 | 严格锁定单一 `(userId, projectPath)`，硬拦截跨用户与跨项目合并或删除 |
 | 预算与审计 | 受主循环 `maxSteps` 限制，`TraceHub` 记录 `loopName = 'core'` | 受独立 `maxSteps`、超时和单次写操作配额（默认 30 次）限制，`TraceHub` 记录 `loopName = 'memory_dream'` |

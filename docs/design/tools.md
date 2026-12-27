@@ -139,7 +139,7 @@ export class ToolRegistry {
 
 源码位置：`src/tools/todo.ts`、`src/runtime/agent-runtime.ts`
 
-默认一个会话严格对应一个 `TodoStore` 分桶（`TodoBucket`）。`TodoStore` 通过 `createTodoSessionResource(store)` 适配为标准的 `SessionResourceLifecycle`，在会话建档与冻结、销毁和一致性核查等环节统一由 `AgentRuntime` 驱动（详见 [runtime.md](runtime.md)）。
+默认一个会话严格对应一个 `TodoStore` 分桶（`TodoBucket`）。`TodoStore` 支持可选 `filePath` 参数做 JSON 原子落盘（CLI 默认写入 `app/todos.json`），并通过 `createTodoSessionResource(store)` 适配为标准的 `SessionResourceLifecycle`，在会话建档与冻结、销毁和一致性核查等环节统一由 `AgentRuntime` 驱动（详见 [runtime.md](runtime.md)）。
 
 ```mermaid
 stateDiagram-v2

@@ -17,7 +17,7 @@ pnpm install
 无需配置任何密钥即可运行全量质量校验、离线 TUI 页面和并发压测：
 
 ```bash
-# 全量校验：Biome 检查 + 严格 TypeScript 类型检查 + 编译 + 73 条 Vitest 测试 + 2 条 OpenTUI 原生渲染测试
+# 全量校验：Biome 检查 + 严格 TypeScript 类型检查 + 编译 + 90 条 Vitest 测试 + 5 条 OpenTUI 原生渲染测试
 pnpm check
 
 # 启动 4 标签 OpenTUI 全屏终端页面（内置确定性 SimulationLLMClient）

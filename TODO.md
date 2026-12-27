@@ -39,7 +39,9 @@
 - [x] 实现与 Session 严格 1-to-1 绑定的 `todo` 工具（`createTodoSessionResource` 适配）、`calculator` 以及接入 Open-Meteo 真实查询的 `weather` 工具（`WeatherProvider` 接口）
 - [x] 抽离纯会话容器与状态机 `SessionManager`（不依赖 LLM、工具与 Hook）
 - [x] 实现顶层宿主 `AgentRuntime`、`TraceHub` 多订阅分发与 `createDefaultRuntime`（支持 `SessionResourceLifecycle` 联动与回滚、自动注入 `userId`/`sessionId`）
-- [x] 升级 CLI 交互入口接入 `createDefaultRuntime`（基于 `@opentui/react` + `@opentui/core` + `commander` 实现 5 标签实时 OpenTUI 页面，运行于 Bun，支持 `--sim` 离线模式与 `pnpm sim` 并发压测）
+- [x] 升级 CLI 交互入口接入 `createDefaultRuntime`（基于 `@opentui/react` + `@opentui/core` + `commander` 实现 4 标签实时 OpenTUI 页面，运行于 Bun，支持原生 Markdown 表格渲染、详情展开、会话列表键盘切换、`--sim` 离线模式与 `pnpm sim` 并发压测）
+- [x] 增加默认 `app/` 配置与全量落盘目录（`config.json`、`sessions/`、`memory.sqlite`、`todos.json`、`logs/app.jsonl`）及 `pwsh` 安全工具
+- [x] 补齐 CJK 安全双协议流式输出（Responses API / Chat Completions、`subscribeStream`、OpenTUI 与 Plain CLI 实时渲染）
 - [x] 编写 Runtime 与会话模块文档（[docs/design/runtime.md](docs/design/runtime.md)、[docs/design/session.md](docs/design/session.md)）
 
 ### 阶段 3：Context 管理、Memory 与可观测性
@@ -68,5 +70,5 @@
 - [x] 编写 [README.md](README.md)（运行方式、系统设计、Memory 召回时机与放置方式说明）
 - [x] 重组 `docs/` 为 `design/`、`usage/`、`records/` 三类目录，并按 `timdocize` 统一修订全部文档
 - [x] 整理开发阶段 Prompt 摘要与故障修复记录（[docs/records/development-log.md](docs/records/development-log.md)）
-- [x] 全仓密钥扫描（105 个仓库文件及完整 git 历史 0 命中）
+- [x] 全仓密钥扫描 0 命中（仓库文件及完整 git 历史）
 - [x] 验证全新环境一键安装与测试全通过，推送 GitHub 并核对 CI 结果

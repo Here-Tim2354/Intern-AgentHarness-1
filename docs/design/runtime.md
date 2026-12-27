@@ -2,7 +2,7 @@
 
 本文档说明 `AgentRuntime` 的职责边界与资源生命周期联动，并列出身份上下文注入、记忆定时整理调度和 `TraceHub` 多订阅分发机制。纯会话状态机见 [session.md](session.md)，核心循环、压缩循环与记忆整理循环见 [core-loop.md](core-loop.md)、[compaction.md](compaction.md) 和 [memory.md](memory.md)。
 
-源码位置：`src/types/runtime.ts`、`src/runtime/agent-runtime.ts`、`src/runtime/trace-hub.ts`、`src/runtime/defaults.ts`、`src/runtime/index.ts`
+源码位置：`src/types/runtime.ts`、`src/runtime/agent-runtime.ts`、`src/runtime/trace-hub.ts`、`src/runtime/defaults.ts`、`src/runtime/app-dir.ts`、`src/runtime/index.ts`
 
 ## 一、定位与依赖方向
 

@@ -10,14 +10,15 @@
 flowchart TB
     subgraph Entry["入口与可视化层"]
         CLI["src/cli.ts (Commander CLI: dev / sim / soak)"]
-        TUI["src/tui/ (OpenTUI 5 标签实时终端页面)"]
+        TUI["src/tui/ (OpenTUI 4 标签实时终端页面)"]
         SIM["src/simulation/ (离线模拟与多小时浸泡压测)"]
-        TEST["tests/ (73 条离线单测 + 2 条 OpenTUI 测试 + 14 条真模型测试)"]
+        TEST["tests/ (90 条离线测试 + 5 条 OpenTUI 测试 + 14 条真模型测试)"]
     end
 
     subgraph Runtime["顶层宿主层 (src/runtime/)"]
         RT["agent-runtime.ts (AgentRuntime + 30 分钟整理调度)"]
         DEF["defaults.ts (createDefaultRuntime)"]
+        APP["app-dir.ts (默认 app/ 配置与路径解析)"]
         HUB["trace-hub.ts (TraceHub 多订阅分发)"]
     end
 
@@ -40,19 +41,22 @@ flowchart TB
 
     subgraph Model["模型协议与解析层 (src/llm/)"]
         CLIENT["client.ts (OpenAIAdapter: Responses API 优先)"]
+        STREAM["stream.ts (CJK 安全流式解码与标签过滤)"]
         PARSER["parser.ts (parseModelOutput)"]
     end
 
     subgraph Tools["工具与记忆存储层 (src/tools/ & src/memory/)"]
         REG["registry.ts & validator.ts"]
-        IMPL["todo.ts / calculator.ts / weather.ts / memory.ts"]
+        IMPL["todo.ts / calculator.ts / weather.ts / memory.ts / pwsh.ts"]
         MEM["src/memory/sqlite-store.ts (node:sqlite)"]
     end
 
     CLI --> TUI
     CLI --> SIM
+    CLI --> APP
     TUI --> DEF
     SIM --> DEF
+    DEF --> APP
     DEF --> RT
     TEST --> RT
     RT --> SM
@@ -68,6 +72,7 @@ flowchart TB
     CORE --> HR
     HR --> HB
     HB -. "超阈值调度" .-> COMP
+    CLIENT --> STREAM
     CORE --> CLIENT
     CORE --> PARSER
     CORE --> REG
@@ -86,16 +91,16 @@ flowchart TB
 | 层级 | 源码路径 | 核心职责 | 专题文档 |
 | --- | --- | --- | --- |
 | 类型契约 | `src/types/`（10 个领域子模块） | 按领域拆分消息与工具、Hook 与 Loop，外加会话和 Runtime、记忆和日志接口契约 | 本文档 |
-| 顶层宿主层 | `src/runtime/`（`agent-runtime.ts`、`trace-hub.ts`、`defaults.ts`） | 装配全局依赖并联动会话资源，同时负责多订阅 Trace 分发以及三类 AgentLoop 调度 | [design/runtime.md](design/runtime.md) |
+| 顶层宿主层 | `src/runtime/`（`agent-runtime.ts`、`trace-hub.ts`、`defaults.ts`、`app-dir.ts`） | 装配全局依赖、管理默认 `app/` 配置与落盘路径、联动会话资源，同时负责多订阅 Trace 分发以及三类 AgentLoop 调度 | [design/runtime.md](design/runtime.md) |
 | 纯会话状态层 | `src/session/`（`manager.ts`、`queue.ts`、`id.ts`、`transcript-store.ts`） | 管理多窗口纯数据与 `projectPath` 作用域，驱动状态机流转、JSONL 落盘检索与 Steering / Follow-up 队列 | [design/session.md](design/session.md) |
 | 核心循环 | `src/loops/core-loop.ts`、`src/loops/prompts.ts` | 执行无状态 ReAct 双层循环、暴露 8 个时机与强打断抢占 | [design/core-loop.md](design/core-loop.md) |
 | 上下文压缩循环 | `src/loops/compaction.ts` | 独立生命周期的滚动摘要压缩，保护 Turn 边界并支持规则降级 | [design/compaction.md](design/compaction.md) |
 | 记忆系统与整理循环 | `src/memory/`、`src/tools/memory.ts`、`src/loops/memory-dream.ts` | 基于 `node:sqlite` 的跨会话记忆与两层遗忘机制，提供工具渐进召回，以及定时和 `/dream` 独立整理循环 | [design/memory.md](design/memory.md) |
 | 纯代码 Hook 层 | `src/hooks/`（`runner.ts`、`builtin.ts`、`compaction-hook.ts`、`memory-hook.ts`） | 按明确时机与放置位置执行确定性拦截和截断，同时处理压缩触发与默认简要记忆注入 | [design/hooks.md](design/hooks.md) |
-| 模型协议与解析层 | `src/llm/client.ts`、`src/llm/parser.ts` | 优先使用 OpenAI Responses API 并在不支持时自动降级 Chat Completions，透传 `AbortSignal` 并统一提取思考与工具调用 | [design/core-loop.md](design/core-loop.md) |
-| 工具层 | `src/tools/`（`registry.ts`、`validator.ts`、`todo.ts`、`calculator.ts`、`weather.ts`、`memory.ts`） | 负责工具注册与 Schema 校验，提供 `todo` 资源适配与算术计算，同时接入真实天气接口和记忆工具 | [design/tools.md](design/tools.md) |
+| 模型协议与解析层 | `src/llm/client.ts`、`src/llm/stream.ts`、`src/llm/parser.ts` | 优先使用 OpenAI Responses API 并在不支持时自动降级 Chat Completions，处理 CJK 安全双协议流式输出，透传 `AbortSignal` 并统一提取思考与工具调用 | [design/core-loop.md](design/core-loop.md) |
+| 工具层 | `src/tools/`（`registry.ts`、`validator.ts`、`todo.ts`、`calculator.ts`、`weather.ts`、`memory.ts`、`pwsh.ts`） | 负责工具注册与 Schema 校验，提供 `todo` 资源适配（支持 JSON 落盘）与算术计算，同时接入真实天气接口、记忆工具与带安全拦截的 `pwsh` | [design/tools.md](design/tools.md) |
 | 观测与日志层 | `src/trace/`、`src/runtime/trace-hub.ts`、`src/logging/` | 按 `loopName` 区分各循环 Trace，并通过 `StructuredLogger` 分级写入内存缓冲与 JSONL 文件 | [usage/cli-and-logging.md](usage/cli-and-logging.md) |
-| 终端界面与压测层 | `src/tui/`、`src/simulation/`、`src/cli.ts` | 提供基于 OpenTUI（Bun）与 Commander 的 5 标签实时 TUI 页面、零 API Key 并发压测，以及面向多小时运行的混沌浸泡压测引擎 | [usage/cli-and-logging.md](usage/cli-and-logging.md)、[usage/testing.md](usage/testing.md) |
+| 终端界面与压测层 | `src/tui/`、`src/simulation/`、`src/cli.ts` | 提供基于 OpenTUI（Bun）与 Commander 的 4 标签实时 TUI 页面（原生 Markdown 表格、详情展开与键盘切换）、零 API Key 并发压测，以及面向多小时运行的混沌浸泡压测引擎 | [usage/cli-and-logging.md](usage/cli-and-logging.md)、[usage/testing.md](usage/testing.md) |
 
 ## 三、整体设计原则
 
