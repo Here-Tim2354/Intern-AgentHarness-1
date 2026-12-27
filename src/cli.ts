@@ -93,17 +93,16 @@ function printPlainHelp(): void {
   console.log(
     [
       '可用指令：',
-      '  /new [标题]                 创建新会话并切换过去',
-      '  /sessions                   列出所有会话及待办统计',
-      '  /switch <id>                切换到指定会话继续聊',
-      '  /todos                      查看当前会话的专属待办',
-      '  /memories [active|all|...]  查看当前用户的长期记忆列表',
-      '  /dream                      手动触发记忆整理循环（memory_dream）',
-      '  /compact                    对当前会话执行上下文压缩',
-      '  /logs [level]               查看最近结构化运行日志',
-      '  /sim [会话] [轮数] [并发]    执行离线并发模拟压测',
-      '  /close [id]                 关闭会话（冻结为只读归档）',
-      '  /delete <id>                删除会话并同步销毁待办',
+      '  /new [标题]                 开启一段新对话并切换过去',
+      '  /sessions                   列出所有对话及待办统计',
+      '  /switch <id>                切换到指定对话继续聊',
+      '  /todos                      查看当前对话的待办',
+      '  /memories [active|all|...]  查看当前用户的长期记忆',
+      '  /dream                      整理长期记忆',
+      '  /compact                    压缩较早内容以节省对话长度',
+      '  /logs [level]               查看最近运行记录',
+      '  /close [id]                 归档为只读对话',
+      '  /delete <id>                删除对话及对应待办和本地记录',
       '  /help                       查看指令帮助',
       '  /exit                       退出程序',
     ].join('\n'),
@@ -225,7 +224,7 @@ async function runInteractive(opts: InteractiveCliOptions, command: Command): Pr
   logger.addSink(new ConsoleLogSink((line) => console.log(`  ${line}`)));
   const rl = readline.createInterface({ input, output });
   console.log(
-    `AgentHarness Plain CLI [${isSim ? 'SIM' : 'LIVE'}] 当前会话：${activeSessionId}（配置目录：${app?.paths.appDir ?? '内存'}，记忆库：${dbPath}，会话：${sessionsDir ?? '内存'}）。输入 /help 查看指令。`,
+    `AgentHarness${isSim ? ' [离线模式]' : ''} 当前对话：${activeSessionId}（存储：${app?.paths.appDir ?? '临时内存'}）。输入 /help 查看指令。`,
   );
 
   try {
@@ -322,24 +321,6 @@ async function runInteractive(opts: InteractiveCliOptions, command: Command): Pr
         for (const e of entries) {
           console.log(`  ${formatLogLine(e)}`);
         }
-        continue;
-      }
-
-      if (line.startsWith('/sim')) {
-        const parts = line
-          .slice('/sim'.length)
-          .trim()
-          .split(/\s+/)
-          .filter(Boolean)
-          .map((v) => Number(v));
-        const report = await runSimulationSuite({
-          sessions: parts[0] || 6,
-          turnsPerSession: parts[1] || 4,
-          concurrency: parts[2] || 3,
-          latencyMs: 10,
-          logger,
-        });
-        console.log(JSON.stringify(report, null, 2));
         continue;
       }
 

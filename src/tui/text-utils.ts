@@ -76,24 +76,6 @@ export function wrapText(text: string, maxCols: number): string[] {
   return lines.length > 0 ? lines : [''];
 }
 
-export function renderBar(
-  done: number,
-  total: number,
-  width = 24,
-): {
-  filled: string;
-  empty: string;
-  percent: number;
-} {
-  const ratio = total > 0 ? Math.min(1, Math.max(0, done / total)) : 0;
-  const filledCount = Math.round(ratio * width);
-  return {
-    filled: '━'.repeat(filledCount),
-    empty: '─'.repeat(Math.max(0, width - filledCount)),
-    percent: Math.round(ratio * 100),
-  };
-}
-
 export type ChatBlock =
   | {
       kind: 'user';

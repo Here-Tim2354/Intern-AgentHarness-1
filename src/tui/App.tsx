@@ -4,11 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { StructuredLogger } from '../logging/logger.js';
 import { isValidLogLevel } from '../logging/sinks.js';
 import type { AgentRuntime } from '../runtime/agent-runtime.js';
-import {
-  runSimulationSuite,
-  type SimulationProgress,
-  type SimulationReport,
-} from '../simulation/runner.js';
 import type { TodoStore } from '../tools/todo.js';
 import type {
   LogEntry,
@@ -21,7 +16,7 @@ import { type CommandItem, filterCommands, TABS, type TuiTab } from './commands.
 import { CommandPalette } from './components/CommandPalette.js';
 import { Sidebar } from './components/Sidebar.js';
 import { SlashMenu } from './components/SlashMenu.js';
-import { ChatView, LogsView, MemoryView, SessionsView, SimView } from './components/Views.js';
+import { ChatView, LogsView, MemoryView, SessionsView } from './components/Views.js';
 import { buildChatBlocks, clip } from './text-utils.js';
 import { SPINNER_FRAMES, sessionStatusColor, THEME } from './theme.js';
 
@@ -92,10 +87,6 @@ export function TuiApp(props: TuiAppProps) {
   const streamReasoningRef = useRef<string>('');
   const streamFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [tick, setTick] = useState<number>(0);
-
-  const [simRunning, setSimRunning] = useState<boolean>(false);
-  const [simProgress, setSimProgress] = useState<SimulationProgress | undefined>(undefined);
-  const [simReport, setSimReport] = useState<SimulationReport | undefined>(undefined);
 
   const refresh = useCallback(() => {
     setTick((n) => n + 1);
@@ -176,46 +167,6 @@ export function TuiApp(props: TuiAppProps) {
     onExit?.();
   }, [onExit]);
 
-  const runSimAction = useCallback(
-    async (sessionsArg?: number, turnsArg?: number, concurrencyArg?: number) => {
-      if (simRunning) {
-        setNotice('模拟压测正在进行中');
-        return;
-      }
-      const sessions = sessionsArg && sessionsArg > 0 ? sessionsArg : 6;
-      const turnsPerSession = turnsArg && turnsArg > 0 ? turnsArg : 4;
-      const concurrency = concurrencyArg && concurrencyArg > 0 ? concurrencyArg : 3;
-
-      setActiveTab('sim');
-      setSimRunning(true);
-      setSimReport(undefined);
-      setNotice(`开始压测：${sessions} 会话 × ${turnsPerSession} 轮（并发 ${concurrency}）`);
-
-      try {
-        const report = await runSimulationSuite({
-          sessions,
-          turnsPerSession,
-          concurrency,
-          latencyMs: 30,
-          logger,
-          onProgress: (p) => {
-            setSimProgress(p);
-          },
-        });
-        setSimReport(report);
-        setNotice(
-          `压测完成：${report.completedTurns}/${report.totalTurns} 轮，耗时 ${report.durationMs}ms，一致性 ${report.consistencyOk ? 'OK' : 'FAIL'}`,
-        );
-      } catch (err) {
-        setNotice(`压测失败：${err instanceof Error ? err.message : String(err)}`);
-      } finally {
-        setSimRunning(false);
-        refresh();
-      }
-    },
-    [logger, refresh, simRunning],
-  );
-
   const handleSubmit = useCallback(
     async (raw: string) => {
       const line = raw.trim();
@@ -238,7 +189,7 @@ export function TuiApp(props: TuiAppProps) {
 
       if (line === '/help') {
         setNotice(
-          'Ctrl+P 命令面板 · Ctrl+B 侧栏 · Tab 切页 · PgUp/PgDn 滚动 · !文本 强打断 · /abort 取消',
+          'Ctrl+P 命令面板 · Ctrl+B 侧栏 · Tab 切页 · PgUp/PgDn 滚动 · !内容 中途改向 · /abort 停止',
         );
         return;
       }
@@ -259,7 +210,7 @@ export function TuiApp(props: TuiAppProps) {
 
       if (line === '/sessions' || line === '/todos') {
         setActiveTab('sessions');
-        setNotice('已切至会话与待办视图');
+        setNotice('已切至会话与待办');
         refresh();
         return;
       }
@@ -270,7 +221,7 @@ export function TuiApp(props: TuiAppProps) {
           setMemFilter(arg);
         }
         setActiveTab('memory');
-        setNotice('已切至记忆视图');
+        setNotice('已切至记忆页');
         refresh();
         return;
       }
@@ -288,17 +239,6 @@ export function TuiApp(props: TuiAppProps) {
         setActiveTab('logs');
         setNotice(`日志筛选：${arg || logFilter}`);
         refresh();
-        return;
-      }
-
-      if (line.startsWith('/sim')) {
-        const parts = line
-          .slice('/sim'.length)
-          .trim()
-          .split(/\s+/)
-          .filter(Boolean)
-          .map((v) => Number(v));
-        void runSimAction(parts[0], parts[1], parts[2]);
         return;
       }
 
@@ -342,7 +282,7 @@ export function TuiApp(props: TuiAppProps) {
 
       if (line === '/abort') {
         const ok = runtime.abortSession(activeSessionId);
-        setNotice(ok ? `已取消会话 ${activeSessionId} 当前任务` : '当前会话空闲');
+        setNotice(ok ? `已停止会话 ${activeSessionId} 的当前回复` : '当前对话未在运行');
         refresh();
         return;
       }
@@ -352,8 +292,8 @@ export function TuiApp(props: TuiAppProps) {
           const res = await runtime.compactSession(activeSessionId);
           setNotice(
             res.compacted
-              ? `压缩完成：折叠 ${res.compactedTurnCount} 轮（降级 ${res.usedFallback ? '是' : '否'}）`
-              : '当前历史较短，无需压缩',
+              ? `已压缩较早的 ${res.compactedTurnCount} 轮对话`
+              : '当前对话较短，无需压缩',
           );
         } catch (err) {
           setNotice(err instanceof Error ? err.message : String(err));
@@ -365,12 +305,12 @@ export function TuiApp(props: TuiAppProps) {
       if (line === '/dream') {
         try {
           const snap = runtime.getSession(activeSessionId);
-          setNotice('正在运行记忆整理循环…');
+          setNotice('正在整理记忆…');
           const res = await runtime.dreamMemory({
             userId: snap.metadata.userId,
             projectPath: snap.metadata.projectPath,
           });
-          setNotice(`整理完成（${res.status}，${res.steps} 步）：${clip(res.summary, 48)}`);
+          setNotice(`记忆整理完成：${clip(res.summary, 48)}`);
         } catch (err) {
           setNotice(err instanceof Error ? err.message : String(err));
         }
@@ -382,7 +322,7 @@ export function TuiApp(props: TuiAppProps) {
         const targetId = line.slice('/close'.length).trim() || activeSessionId;
         try {
           const closed = runtime.closeSession(targetId);
-          setNotice(`会话 ${closed.id} 已冻结归档`);
+          setNotice(`会话 ${closed.id} 已归档`);
         } catch (err) {
           setNotice(err instanceof Error ? err.message : String(err));
         }
@@ -430,22 +370,22 @@ export function TuiApp(props: TuiAppProps) {
         const submitted = runtime.submit(activeSessionId, text, delivery);
         setActiveTab('chat');
         if (submitted.disposition === 'steered') {
-          setNotice(`已发送强打断 Steering：${clip(text, 36)}`);
+          setNotice(`已改向处理：${clip(text, 36)}`);
         } else if (submitted.disposition === 'queued') {
-          setNotice(`已入队等待当前轮结束：${clip(text, 36)}`);
+          setNotice(`已加入排队：${clip(text, 36)}`);
         } else {
-          setNotice('正在处理…');
+          setNotice('正在思考…');
         }
         refresh();
 
         if (submitted.disposition === 'started' && submitted.runPromise) {
           submitted.runPromise
             .then((result) => {
-              setNotice(`完成（${result.status}，${result.steps} 步）`);
+              setNotice(result.status === 'aborted' ? '已停止回复' : '回复完成');
               refresh();
             })
             .catch((err) => {
-              setNotice(`执行失败：${err instanceof Error ? err.message : String(err)}`);
+              setNotice(`回复失败：${err instanceof Error ? err.message : String(err)}`);
               refresh();
             });
         }
@@ -454,17 +394,7 @@ export function TuiApp(props: TuiAppProps) {
         refresh();
       }
     },
-    [
-      activeSessionId,
-      handleExit,
-      logFilter,
-      logger,
-      projectPath,
-      refresh,
-      resetInput,
-      runSimAction,
-      runtime,
-    ],
+    [activeSessionId, handleExit, logFilter, logger, projectPath, refresh, resetInput, runtime],
   );
 
   const runCommandItem = useCallback(
@@ -651,7 +581,7 @@ export function TuiApp(props: TuiAppProps) {
     return runtime.listSessions();
   }, [runtime, tick]);
 
-  const isBusy = snapshot.metadata.status === 'running' || simRunning;
+  const isBusy = snapshot.metadata.status === 'running';
 
   useEffect(() => {
     if (!isBusy) return undefined;
@@ -734,21 +664,28 @@ export function TuiApp(props: TuiAppProps) {
       ? THEME.warn
       : THEME.accent;
   const composerModeLabel = isTypingSteer
-    ? 'STEER'
+    ? '改向'
     : snapshot.metadata.status === 'running'
-      ? 'QUEUE'
-      : 'IDLE';
+      ? '排队'
+      : '就绪';
   const composerModeColor = isTypingSteer
     ? THEME.error
     : snapshot.metadata.status === 'running'
       ? THEME.warn
       : THEME.textMuted;
 
+  const storageLabel = appDir
+    ? `存储 ${clip(appDir, 22)}`
+    : dbPath === ':memory:'
+      ? '临时内存'
+      : `存储 ${clip(dbPath, 22)}`;
   const footerMeta = notice
     ? notice
-    : `${snapshot.metadata.id} · user ${snapshot.metadata.userId}${
+    : `${snapshot.metadata.id}${
+        snapshot.metadata.userId !== 'default' ? ` · ${snapshot.metadata.userId}` : ''
+      }${
         snapshot.metadata.projectPath ? ` · ${clip(snapshot.metadata.projectPath, 20)}` : ''
-      } · ${appDir ? `app ${clip(appDir, 22)}` : `db ${clip(dbPath, 18)}`}`;
+      } · ${storageLabel}`;
 
   return (
     <box
@@ -776,7 +713,7 @@ export function TuiApp(props: TuiAppProps) {
           <text fg={THEME.text}>
             <b>AgentHarness</b>
           </text>
-          <text fg={mode === 'sim' ? THEME.warn : THEME.ok}>[{mode.toUpperCase()}]</text>
+          {mode === 'sim' ? <text fg={THEME.warn}>[离线模式]</text> : null}
           <text fg={sessionStatusColor(snapshot.metadata.status)}>
             {isBusy ? spinnerFrame : '●'}
           </text>
@@ -847,15 +784,6 @@ export function TuiApp(props: TuiAppProps) {
               width={mainWidth}
             />
           )}
-          {activeTab === 'sim' && (
-            <SimView
-              simRunning={simRunning}
-              simProgress={simProgress}
-              simReport={simReport}
-              spinnerFrame={spinnerFrame}
-              width={mainWidth}
-            />
-          )}
         </box>
 
         {showSidebar && (
@@ -902,7 +830,7 @@ export function TuiApp(props: TuiAppProps) {
             value={inputValue}
             placeholder={
               snapshot.metadata.status === 'running'
-                ? '输入补充排队，!文本 强打断，/abort 取消'
+                ? '补充要求会自动排队，!内容 可中途改向，/abort 停止'
                 : '输入消息或 / 指令，按 Ctrl+P 打开命令面板'
             }
             backgroundColor={THEME.panel}

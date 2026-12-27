@@ -108,7 +108,7 @@ export function Sidebar(props: SidebarProps) {
       </box>
       <box flexDirection="column" width="100%">
         {memories.length === 0 ? (
-          <text fg={THEME.textMuted}>当前作用域为空</text>
+          <text fg={THEME.textMuted}>暂无记忆</text>
         ) : (
           memories.slice(0, 4).map((m) => (
             <text key={m.id} fg={THEME.textSecondary} truncate>
@@ -119,10 +119,10 @@ export function Sidebar(props: SidebarProps) {
         )}
       </box>
 
-      {/* 实时运行日志 */}
+      {/* 最近动态 */}
       <box flexDirection="row" marginTop={1} justifyContent="space-between" width="100%">
         <text fg={THEME.textSecondary}>
-          <b>实时运行日志</b>
+          <b>最近动态</b>
         </text>
         <text fg={THEME.textMuted}>
           {logCounts.warn > 0 ? `W${logCounts.warn} ` : ''}
@@ -131,7 +131,7 @@ export function Sidebar(props: SidebarProps) {
       </box>
       <box flexDirection="column" width="100%">
         {recentLogs.length === 0 ? (
-          <text fg={THEME.textMuted}>暂无运行事件</text>
+          <text fg={THEME.textMuted}>暂无动态</text>
         ) : (
           recentLogs.slice(0, 5).map((entry) => (
             <text key={entry.id} fg={THEME.textSecondary} truncate>

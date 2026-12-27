@@ -20,7 +20,7 @@ pnpm install
 # 全量校验：Biome 检查 + 严格 TypeScript 类型检查 + 编译 + 73 条 Vitest 测试 + 2 条 OpenTUI 原生渲染测试
 pnpm check
 
-# 启动 5 标签 OpenTUI 全屏终端页面（内置确定性 SimulationLLMClient）
+# 启动 4 标签 OpenTUI 全屏终端页面（内置确定性 SimulationLLMClient）
 pnpm dev:sim
 
 # 运行离线并发模拟压测（12 会话 × 4 轮，4 并发）
@@ -94,7 +94,7 @@ flowchart TB
 | 三类独立循环 | `src/loops/` | 无状态函数设计：`runCoreLoop` 驱动双层 ReAct 与双抢占点，`runCompactionLoop` 保护 Turn 边界生成滚动摘要并支持规则降级，`runMemoryDreamLoop` 周期整理长期记忆 |
 | 纯代码 Hook | `src/hooks/` | 暴露 8 个生命周期时机与 4 种显式 `placement`，负责工具输出截断和阻断，同时提供自动压缩写回与简要记忆注入，单个 Hook 抛错隔离不影响主循环 |
 | 模型与工具层 | `src/llm/`、`src/tools/` | `OpenAIAdapter` 优先 Responses API 并自动透传 `reasoningItems`。`parseModelOutput` 优先原生 `tool_calls` 并回退解析文本格式。工具层负责 Schema 校验，内置 `todo`、`calculator`、`weather`、`memory` 和带安全提示词与高风险拦截的 `pwsh` |
-| 日志与压测 | `src/logging/`、`src/tui/`、`src/simulation/` | 四级结构化日志与多槽落盘、5 标签实时 OpenTUI 页面，以及支持混沌故障注入、不变量全检与磁盘重启演练的长时浸泡引擎 |
+| 日志与压测 | `src/logging/`、`src/tui/`、`src/simulation/` | 四级结构化日志与多槽落盘、4 标签实时 OpenTUI 页面，以及支持混沌故障注入、不变量全检与磁盘重启演练的长时浸泡引擎 |
 
 ### Context 信息边界与压缩策略
 
@@ -138,7 +138,7 @@ flowchart TB
 | 模块设计 | [docs/design/hooks.md](docs/design/hooks.md) | 纯代码 Hook 8 个时机、4 种放置位置与错误隔离 |
 | 模块设计 | [docs/design/memory.md](docs/design/memory.md) | SQLite 存储结构、两层遗忘与 `memory_dream` 整理循环 |
 | 模块设计 | [docs/design/tools.md](docs/design/tools.md) | 工具契约、Schema 校验、`todo` 绑定与真实天气接口 |
-| 运行与验证 | [docs/usage/cli-and-logging.md](docs/usage/cli-and-logging.md) | CLI 参数、5 标签 OpenTUI 页面、快捷键、斜杠指令与结构化日志 |
+| 运行与验证 | [docs/usage/cli-and-logging.md](docs/usage/cli-and-logging.md) | CLI 参数、4 标签 OpenTUI 页面、快捷键、斜杠指令与结构化日志 |
 | 运行与验证 | [docs/usage/testing.md](docs/usage/testing.md) | 离线单测、真模型测试与长时浸泡压测（含实测基线） |
 | 过程记录 | [docs/records/design-questions.md](docs/records/design-questions.md) | 5 个模块的架构设计题解答与方案对比 |
 | 过程记录 | [docs/records/development-log.md](docs/records/development-log.md) | 开发阶段关键 Prompt 摘要与 7 条故障修复记录 |

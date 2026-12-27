@@ -6,7 +6,7 @@ import { MockWeatherProvider } from '../src/tools/weather.js';
 import { TuiApp } from '../src/tui/App.js';
 
 describe('OpenTUI 页面渲染校验', () => {
-  it('渲染顶栏、5 个功能标签、右侧状态栏、对话消息与单行工具摘要', async () => {
+  it('渲染顶栏、4 个用户功能标签、右侧状态栏、对话消息与单行工具摘要', async () => {
     const { runtime, todoStore, memoryStore, sessionStore, logger } = createDefaultRuntime({
       llm: new SimulationLLMClient({ latencyMs: 1 }),
       weatherProvider: new MockWeatherProvider(),
@@ -37,18 +37,19 @@ describe('OpenTUI 页面渲染校验', () => {
         await renderOnce();
         const frame = captureCharFrame();
         expect(frame).toContain('AgentHarness');
-        expect(frame).toContain('[SIM]');
+        expect(frame).toContain('[离线模式]');
         expect(frame).toContain('win-1');
         expect(frame).toContain('1 对话');
-        expect(frame).toContain('2 日志');
-        expect(frame).toContain('3 会话');
-        expect(frame).toContain('4 记忆');
-        expect(frame).toContain('5 压测');
+        expect(frame).toContain('2 会话');
+        expect(frame).toContain('3 记忆');
+        expect(frame).toContain('4 日志');
         expect(frame).toContain('待办');
         expect(frame).toContain('记忆');
-        expect(frame).toContain('实时运行日志');
+        expect(frame).toContain('最近动态');
         expect(frame).toContain('42');
-        expect(frame).toContain('IDLE');
+        expect(frame).toContain('就绪');
+        expect(frame).not.toContain('压测');
+        expect(frame).not.toContain('[SIM]');
       } finally {
         renderer.destroy();
       }
@@ -58,7 +59,7 @@ describe('OpenTUI 页面渲染校验', () => {
     }
   });
 
-  it('渲染悬浮命令面板并支持窄屏单栏底部日志条回退', async () => {
+  it('渲染悬浮命令面板并支持窄屏单栏底部动态条回退', async () => {
     const { runtime, todoStore, memoryStore, sessionStore, logger } = createDefaultRuntime({
       llm: new SimulationLLMClient({ latencyMs: 1 }),
       weatherProvider: new MockWeatherProvider(),
@@ -88,9 +89,10 @@ describe('OpenTUI 页面渲染校验', () => {
         await paletteSetup.renderOnce();
         const paletteFrame = paletteSetup.captureCharFrame();
         expect(paletteFrame).toContain('命令面板');
-        expect(paletteFrame).toContain('新建会话');
-        expect(paletteFrame).toContain('切到日志视图');
-        expect(paletteFrame).toContain('1/16');
+        expect(paletteFrame).toContain('新建对话');
+        expect(paletteFrame).toContain('切到日志页');
+        expect(paletteFrame).toContain('1/15');
+        expect(paletteFrame).not.toContain('压测');
       } finally {
         paletteSetup.renderer.destroy();
       }
@@ -113,8 +115,9 @@ describe('OpenTUI 页面渲染校验', () => {
       try {
         await narrowSetup.renderOnce();
         const narrowFrame = narrowSetup.captureCharFrame();
-        expect(narrowFrame).toContain('实时运行日志');
-        expect(narrowFrame).toContain('IDLE');
+        expect(narrowFrame).toContain('最近动态');
+        expect(narrowFrame).toContain('就绪');
+        expect(narrowFrame).not.toContain('压测');
       } finally {
         narrowSetup.renderer.destroy();
       }
