@@ -8,5 +8,4 @@ export * from './session/index.js';
 export * from './simulation/index.js';
 export * from './tools/index.js';
 export * from './trace/index.js';
-export * from './tui/index.js';
 export * from './types/index.js';

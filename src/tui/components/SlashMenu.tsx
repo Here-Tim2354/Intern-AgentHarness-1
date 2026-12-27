@@ -1,4 +1,3 @@
-import { Box, Text } from 'ink';
 import type { CommandItem } from '../commands.js';
 import { clip, padEndCols } from '../text-utils.js';
 import { THEME } from '../theme.js';
@@ -21,35 +20,36 @@ export function SlashMenu(props: SlashMenuProps) {
   const inner = Math.max(24, width - 4);
 
   return (
-    <Box
+    <box
       flexDirection="column"
+      width="100%"
       backgroundColor={THEME.panel}
+      border={['left']}
       borderStyle="single"
-      borderLeft
-      borderTop={false}
-      borderRight={false}
-      borderBottom={false}
       borderColor={THEME.borderFocus}
       paddingX={1}
+      flexShrink={0}
     >
       {visible.map((item, idx) => {
         const active = start + idx === selectedIndex;
         return (
-          <Box
+          <box
             key={item.id}
+            flexDirection="row"
             justifyContent="space-between"
+            width="100%"
             backgroundColor={active ? THEME.panelRaised : undefined}
           >
-            <Text color={active ? THEME.text : THEME.textSecondary} bold={active}>
-              <Text color={active ? THEME.accent : THEME.textMuted}>
+            <text fg={active ? THEME.text : THEME.textSecondary} truncate>
+              <span fg={active ? THEME.accent : THEME.textMuted}>
                 {padEndCols(item.slash.trim(), 13)}
-              </Text>{' '}
+              </span>{' '}
               {clip(item.description, Math.max(12, inner - 26))}
-            </Text>
-            <Text color={THEME.textMuted}>{item.title}</Text>
-          </Box>
+            </text>
+            <text fg={THEME.textMuted}>{item.title}</text>
+          </box>
         );
       })}
-    </Box>
+    </box>
   );
 }

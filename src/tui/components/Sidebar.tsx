@@ -1,4 +1,3 @@
-import { Box, Text } from 'ink';
 import type { TodoItem } from '../../tools/todo.js';
 import type {
   LogEntry,
@@ -36,110 +35,113 @@ export function Sidebar(props: SidebarProps) {
   const inner = Math.max(18, width - 3);
 
   return (
-    <Box
+    <box
       width={width}
       flexShrink={0}
       flexDirection="column"
       backgroundColor={THEME.panel}
+      border={['left']}
       borderStyle="single"
-      borderLeft
-      borderTop={false}
-      borderRight={false}
-      borderBottom={false}
       borderColor={THEME.border}
       paddingX={1}
-      paddingY={0}
+      paddingTop={1}
+      gap={0}
     >
       {/* 会话列表 */}
-      <Box justifyContent="space-between">
-        <Text bold color={THEME.textSecondary}>
-          会话
-        </Text>
-        <Text color={THEME.textMuted}>{sessions.length}</Text>
-      </Box>
-      <Box flexDirection="column" marginTop={0}>
+      <box flexDirection="row" justifyContent="space-between" width="100%">
+        <text fg={THEME.textSecondary}>
+          <b>会话</b>
+        </text>
+        <text fg={THEME.textMuted}>{String(sessions.length)}</text>
+      </box>
+      <box flexDirection="column" width="100%">
         {sessions.slice(0, 4).map((s) => {
           const isCur = s.metadata.id === activeSessionId;
           return (
-            <Box
+            <box
               key={s.metadata.id}
+              flexDirection="row"
               justifyContent="space-between"
+              width="100%"
               backgroundColor={isCur ? THEME.panelRaised : undefined}
             >
-              <Text color={isCur ? THEME.text : THEME.textSecondary} bold={isCur}>
-                <Text color={sessionStatusColor(s.metadata.status)}>●</Text>{' '}
+              <text fg={isCur ? THEME.text : THEME.textSecondary} truncate>
+                <span fg={sessionStatusColor(s.metadata.status)}>●</span>{' '}
                 {clip(s.metadata.id, Math.max(8, inner - 7))}
-              </Text>
-              <Text color={THEME.textMuted}>{s.messageCount}条</Text>
-            </Box>
+              </text>
+              <text fg={THEME.textMuted}>{s.messageCount}条</text>
+            </box>
           );
         })}
-      </Box>
+      </box>
 
-      <Box marginTop={1} justifyContent="space-between">
-        <Text bold color={THEME.textSecondary}>
-          待办
-        </Text>
-        <Text color={THEME.textMuted}>
+      {/* 待办清单 */}
+      <box flexDirection="row" marginTop={1} justifyContent="space-between" width="100%">
+        <text fg={THEME.textSecondary}>
+          <b>待办</b>
+        </text>
+        <text fg={THEME.textMuted}>
           {todos.filter((t) => !t.done).length}/{todos.length}
-        </Text>
-      </Box>
-      <Box flexDirection="column">
+        </text>
+      </box>
+      <box flexDirection="column" width="100%">
         {todos.length === 0 ? (
-          <Text color={THEME.textMuted}>暂无待办</Text>
+          <text fg={THEME.textMuted}>暂无待办</text>
         ) : (
           todos.slice(0, 5).map((item) => (
-            <Text key={item.id} color={item.done ? THEME.textMuted : THEME.textSecondary}>
-              <Text color={item.done ? THEME.ok : THEME.textMuted}>{item.done ? '✓' : '○'}</Text>{' '}
+            <text key={item.id} fg={item.done ? THEME.textMuted : THEME.textSecondary} truncate>
+              <span fg={item.done ? THEME.ok : THEME.textMuted}>{item.done ? '✓' : '○'}</span>{' '}
               {clip(item.title, inner - 2)}
-            </Text>
+            </text>
           ))
         )}
-      </Box>
+      </box>
 
-      <Box marginTop={1} justifyContent="space-between">
-        <Text bold color={THEME.textSecondary}>
-          记忆
-        </Text>
-        <Text color={dreamState.dirty ? THEME.warn : THEME.textMuted}>
+      {/* 长期记忆 */}
+      <box flexDirection="row" marginTop={1} justifyContent="space-between" width="100%">
+        <text fg={THEME.textSecondary}>
+          <b>记忆</b>
+        </text>
+        <text fg={dreamState.dirty ? THEME.warn : THEME.textMuted}>
           {dreamState.dirty ? '待整理' : dreamIntervalMin > 0 ? `${dreamIntervalMin}m` : '手动'}
-        </Text>
-      </Box>
-      <Box flexDirection="column">
+        </text>
+      </box>
+      <box flexDirection="column" width="100%">
         {memories.length === 0 ? (
-          <Text color={THEME.textMuted}>当前作用域为空</Text>
+          <text fg={THEME.textMuted}>当前作用域为空</text>
         ) : (
           memories.slice(0, 4).map((m) => (
-            <Text key={m.id} color={THEME.textSecondary}>
-              <Text color={m.pinned ? THEME.accent : THEME.textMuted}>·</Text>{' '}
+            <text key={m.id} fg={THEME.textSecondary} truncate>
+              <span fg={m.pinned ? THEME.accent : THEME.textMuted}>·</span>{' '}
               {clip(m.title, inner - 2)}
-            </Text>
+            </text>
           ))
         )}
-      </Box>
+      </box>
 
-      <Box marginTop={1} justifyContent="space-between">
-        <Text bold color={THEME.textSecondary}>
-          实时运行日志
-        </Text>
-        <Text color={THEME.textMuted}>
+      {/* 实时运行日志 */}
+      <box flexDirection="row" marginTop={1} justifyContent="space-between" width="100%">
+        <text fg={THEME.textSecondary}>
+          <b>实时运行日志</b>
+        </text>
+        <text fg={THEME.textMuted}>
           {logCounts.warn > 0 ? `W${logCounts.warn} ` : ''}
           {logCounts.error > 0 ? `E${logCounts.error}` : `I${logCounts.info}`}
-        </Text>
-      </Box>
-      <Box flexDirection="column">
+        </text>
+      </box>
+      <box flexDirection="column" width="100%">
         {recentLogs.length === 0 ? (
-          <Text color={THEME.textMuted}>暂无运行事件</Text>
+          <text fg={THEME.textMuted}>暂无运行事件</text>
         ) : (
           recentLogs.slice(0, 5).map((entry) => (
-            <Text key={entry.id} color={THEME.textSecondary}>
-              <Text color={levelColor(entry.level)}>●</Text>{' '}
-              <Text color={THEME.textMuted}>{entry.timestamp.slice(11, 16)}</Text>{' '}
+            <text key={entry.id} fg={THEME.textSecondary} truncate>
+              <span fg={levelColor(entry.level)}>●</span>{' '}
+              <span fg={THEME.textMuted}>{entry.timestamp.slice(11, 16)}</span>{' '}
               {clip(entry.message, Math.max(8, inner - 8))}
-            </Text>
+            </text>
           ))
         )}
-      </Box>
-    </Box>
+      </box>
+    </box>
   );
 }

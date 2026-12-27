@@ -3,6 +3,7 @@ import { ToolRegistry } from '../src/tools/registry.js';
 import {
   createWeatherTool,
   describeWmoCode,
+  type FetchLike,
   OpenMeteoWeatherProvider,
 } from '../src/tools/weather.js';
 
@@ -16,7 +17,7 @@ function mockJsonResponse(body: unknown, status = 200): Response {
 describe('OpenMeteoWeatherProvider', () => {
   it('完成地理编码与实时天气两段式查询并映射 WMO 天气码', async () => {
     const requestedUrls: string[] = [];
-    const fakeFetch: typeof fetch = async (input) => {
+    const fakeFetch: FetchLike = async (input) => {
       const url = String(input);
       requestedUrls.push(url);
 
@@ -67,7 +68,7 @@ describe('OpenMeteoWeatherProvider', () => {
 
   it('带「市」后缀未命中时自动去掉后缀重试地理编码', async () => {
     const queriedNames: string[] = [];
-    const fakeFetch: typeof fetch = async (input) => {
+    const fakeFetch: FetchLike = async (input) => {
       const url = new URL(String(input));
       if (url.hostname.includes('geocoding')) {
         const name = url.searchParams.get('name') ?? '';
@@ -94,7 +95,7 @@ describe('OpenMeteoWeatherProvider', () => {
   });
 
   it('查无此城或上游返回非 200 时抛出清晰错误，经 ToolRegistry 包装为 ok=false', async () => {
-    const notFoundFetch: typeof fetch = async () => mockJsonResponse({});
+    const notFoundFetch: FetchLike = async () => mockJsonResponse({});
     const tool = createWeatherTool(new OpenMeteoWeatherProvider({ fetchFn: notFoundFetch }));
     const registry = new ToolRegistry().register(tool);
 
@@ -111,7 +112,7 @@ describe('OpenMeteoWeatherProvider', () => {
     expect(res.ok).toBe(false);
     expect(res.error).toContain('未找到城市');
 
-    const errorStatusFetch: typeof fetch = async () => mockJsonResponse({ error: true }, 503);
+    const errorStatusFetch: FetchLike = async () => mockJsonResponse({ error: true }, 503);
     const provider503 = new OpenMeteoWeatherProvider({ fetchFn: errorStatusFetch });
     await expect(provider503.getCurrentWeather('广州')).rejects.toThrow('状态码 503');
   });

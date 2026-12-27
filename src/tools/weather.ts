@@ -21,11 +21,13 @@ export interface WeatherProvider {
   getCurrentWeather(city: string, signal?: AbortSignal): Promise<WeatherData>;
 }
 
+export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+
 export interface OpenMeteoProviderOptions {
   geocodingBaseUrl?: string;
   forecastBaseUrl?: string;
   timeoutMs?: number;
-  fetchFn?: typeof fetch;
+  fetchFn?: FetchLike;
 }
 
 interface GeocodingResultItem {
@@ -80,7 +82,7 @@ export class OpenMeteoWeatherProvider implements WeatherProvider {
   private readonly geocodingBaseUrl: string;
   private readonly forecastBaseUrl: string;
   private readonly timeoutMs: number;
-  private readonly fetchFn: typeof fetch;
+  private readonly fetchFn: FetchLike;
 
   constructor(options: OpenMeteoProviderOptions = {}) {
     this.geocodingBaseUrl =

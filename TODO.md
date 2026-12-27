@@ -39,7 +39,7 @@
 - [x] 实现与 Session 严格 1-to-1 绑定的 `todo` 工具（`createTodoSessionResource` 适配）、`calculator` 以及接入 Open-Meteo 真实查询的 `weather` 工具（`WeatherProvider` 接口）
 - [x] 抽离纯会话容器与状态机 `SessionManager`（不依赖 LLM、工具与 Hook）
 - [x] 实现顶层宿主 `AgentRuntime`、`TraceHub` 多订阅分发与 `createDefaultRuntime`（支持 `SessionResourceLifecycle` 联动与回滚、自动注入 `userId`/`sessionId`）
-- [x] 升级 CLI 交互入口接入 `createDefaultRuntime`（基于 `ink` + `commander` 实现 5 标签实时 TUI 页面，支持 `--sim` 离线模式与 `pnpm sim` 并发压测）
+- [x] 升级 CLI 交互入口接入 `createDefaultRuntime`（基于 `@opentui/react` + `@opentui/core` + `commander` 实现 5 标签实时 OpenTUI 页面，运行于 Bun，支持 `--sim` 离线模式与 `pnpm sim` 并发压测）
 - [x] 编写 Runtime 与会话模块文档（[docs/design/runtime.md](docs/design/runtime.md)、[docs/design/session.md](docs/design/session.md)）
 
 ### 阶段 3：Context 管理、Memory 与可观测性
@@ -59,7 +59,7 @@
 - [x] 覆盖独立 Hook 系统、上下文压缩循环与强打断 Steering / Follow-up 排队专项测试
 - [x] 覆盖会话记录 JSONL 落盘、崩溃恢复、跨重启续聊以及 AI 历史会话检索与权限拦截测试
 - [x] 覆盖 Memory 跨会话召回、SQLite 持久化、双级作用域隔离、遗忘机制、Dream 整理循环（全 CRUD + 隔离 + 降级 + 定时调度）与放置位置测试
-- [x] 覆盖日志系统、Ink TUI 渲染与离线大规模并发模拟压测测试（`tests/logging-simulation-tui.test.tsx`）
+- [x] 覆盖日志系统与离线大规模并发模拟压测（`tests/logging-and-simulation.test.ts`）以及 OpenTUI 宽窄屏和命令面板渲染测试（`tests/tui-opentui.bun.test.tsx`）
 - [x] 构建长时工程浸泡与压力测试体系（`src/simulation/{invariants,chaos,soak}.ts`、`pnpm soak`、`tests/stress-soak.test.ts`、`tests/live/stress-live.test.ts` 与 [docs/usage/testing.md](docs/usage/testing.md)）
 - [x] 编写并实跑 14 条真实模型集成、压测与高难度工程用例（`pnpm test:live`）
 

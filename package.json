@@ -27,30 +27,34 @@
     "node": ">=22.5.0"
   },
   "scripts": {
-    "dev": "tsx src/cli.ts",
-    "dev:sim": "tsx src/cli.ts --sim",
-    "sim": "tsx src/cli.ts sim",
-    "soak": "tsx src/cli.ts soak",
-    "start": "node dist/cli.js",
+    "dev": "bun run src/cli.ts",
+    "dev:sim": "bun run src/cli.ts --sim",
+    "sim": "bun run src/cli.ts sim",
+    "soak": "bun run src/cli.ts soak",
+    "start": "bun dist/cli.js",
+    "start:plain": "node dist/cli.js --plain",
     "build": "tsc -p tsconfig.build.json",
     "clean": "node -e \"import('node:fs').then(fs => fs.rmSync('dist', { recursive: true, force: true }))\"",
     "typecheck": "tsc --noEmit",
     "lint": "biome check",
     "format": "biome check --write",
     "test": "vitest run",
+    "test:tui": "bun test tests/tui-opentui.bun.test.tsx",
     "test:watch": "vitest",
     "test:live": "vitest run --config vitest.live.config.ts",
-    "check": "pnpm lint && pnpm typecheck && pnpm build && pnpm test"
+    "check": "pnpm lint && pnpm typecheck && pnpm build && pnpm test && pnpm test:tui"
   },
   "dependencies": {
+    "@opentui/core": "^0.9.19",
+    "@opentui/react": "^0.9.19",
     "commander": "^15.1.0",
     "dotenv": "^16.4.7",
-    "ink": "^8.0.0",
     "openai": "^4.77.0",
     "react": "^19.3.1"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.12",
+    "@types/bun": "^1.5.0",
     "@types/node": "^22.10.2",
     "@types/react": "^19.3.4",
     "tsx": "^4.19.2",

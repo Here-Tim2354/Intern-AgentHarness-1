@@ -13,7 +13,8 @@
 | 5. 简要记忆注入与会话落盘（12-24） | 要求像系统提示词一样通过 Hook 注入不超过 4000 字的简要记忆。补充会话记录 `.jsonl` 落盘，支持 AI 检索历史会话文件 | `172b7b8`、`45c10e6`：默认 4000 字简要记忆 Hook 与 `FileSessionTranscriptStore` |
 | 6. 工程规范化（12-24） | 整理仓库结构，统一代码规范与自动化校验 | `214438d`、`55fe7d7`：接入 Biome 与严格 `tsconfig`，补充 LF 规则、MIT 协议和 GitHub Actions CI |
 | 7. TUI 与压测体系（12-25 至 12-26） | 引入成熟库补齐 CLI 终端页面与结构化日志。接入 DeepSeek `high` 思考真实测试并优先支持 OpenAI Responses API。设计多小时浸泡压测，并出算子优化与并发 DAG 调度两道真实工程题验真 | `06b2392`、`8ac5099`：Ink 5 标签 TUI、`StructuredLogger`、`OpenAIAdapter` Responses API 优先，附 74 条离线测试与 14 条真模型测试 |
-| 8. 文档整理与收尾（12-26） | 按 `timdocize` 和去 AI 味规范统一整理 `README.md` 与 `docs/`，补齐 5 道架构设计题定稿、AI 协作记录和全新环境校验 | `25e292a` 及后续收尾提交 |
+| 8. 文档整理与收尾（12-26） | 按 `timdocize` 和去 AI 味规范统一整理 `README.md` 与 `docs/`，补齐 5 道架构设计题定稿、AI 协作记录和全新环境校验 | `25e292a`、`6a103f0`、`660fb76` |
+| 9. 迁移至 OpenTUI + Bun（12-27） | 要求将终端界面迁移到 OpenTUI 并引入 Bun 运行时 | 移除 `ink`，接入 `@opentui/core` 与 `@opentui/react`（`0.9.19`）和 Bun `1.5.0`，重写 5 视图原生组件并接入 `oven-sh/setup-bun` CI |
 
 ---
 

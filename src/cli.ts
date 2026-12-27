@@ -23,7 +23,6 @@ import {
   SimulationLLMClient,
   type SoakMode,
 } from './index.js';
-import { startTui } from './tui/index.js';
 
 interface InteractiveCliOptions {
   sim?: boolean;
@@ -174,9 +173,10 @@ async function runInteractive(opts: InteractiveCliOptions): Promise<void> {
     activeSessionId = initial.id;
   }
 
-  const useInkTui = Boolean(input.isTTY && output.isTTY && !opts.plain);
-  if (useInkTui) {
+  const useOpenTui = Boolean(input.isTTY && output.isTTY && !opts.plain);
+  if (useOpenTui) {
     try {
+      const { startTui } = await import('./tui/index.js');
       await startTui({
         runtime,
         todoStore,
@@ -594,7 +594,7 @@ async function main(): Promise<void> {
 
   program
     .name('intern-agent-harness')
-    .description('Agent Harness CLI / Ink TUI 与离线大规模模拟压测入口')
+    .description('Agent Harness CLI / OpenTUI 与离线大规模模拟压测入口')
     .version('0.1.0')
     .option('--sim', '使用离线 SimulationLLMClient 启动 TUI（无需 API Key）')
     .option('--plain', '强制使用纯文本行交互模式（非 TTY 自动启用）')

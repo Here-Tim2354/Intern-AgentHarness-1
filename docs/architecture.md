@@ -10,9 +10,9 @@
 flowchart TB
     subgraph Entry["入口与可视化层"]
         CLI["src/cli.ts (Commander CLI: dev / sim / soak)"]
-        TUI["src/tui/ (Ink 5 标签实时 TUI 页面)"]
+        TUI["src/tui/ (OpenTUI 5 标签实时终端页面)"]
         SIM["src/simulation/ (离线模拟与多小时浸泡压测)"]
-        TEST["tests/ (74 条离线单测 + 14 条真模型测试)"]
+        TEST["tests/ (73 条离线单测 + 2 条 OpenTUI 测试 + 14 条真模型测试)"]
     end
 
     subgraph Runtime["顶层宿主层 (src/runtime/)"]
@@ -95,7 +95,7 @@ flowchart TB
 | 模型协议与解析层 | `src/llm/client.ts`、`src/llm/parser.ts` | 优先使用 OpenAI Responses API 并在不支持时自动降级 Chat Completions，透传 `AbortSignal` 并统一提取思考与工具调用 | [design/core-loop.md](design/core-loop.md) |
 | 工具层 | `src/tools/`（`registry.ts`、`validator.ts`、`todo.ts`、`calculator.ts`、`weather.ts`、`memory.ts`） | 负责工具注册与 Schema 校验，提供 `todo` 资源适配与算术计算，同时接入真实天气接口和记忆工具 | [design/tools.md](design/tools.md) |
 | 观测与日志层 | `src/trace/`、`src/runtime/trace-hub.ts`、`src/logging/` | 按 `loopName` 区分各循环 Trace，并通过 `StructuredLogger` 分级写入内存缓冲与 JSONL 文件 | [usage/cli-and-logging.md](usage/cli-and-logging.md) |
-| 终端界面与压测层 | `src/tui/`、`src/simulation/`、`src/cli.ts` | 提供基于 Ink 与 Commander 的 5 标签实时 TUI 页面、零 API Key 并发压测，以及面向多小时运行的混沌浸泡压测引擎 | [usage/cli-and-logging.md](usage/cli-and-logging.md)、[usage/testing.md](usage/testing.md) |
+| 终端界面与压测层 | `src/tui/`、`src/simulation/`、`src/cli.ts` | 提供基于 OpenTUI（Bun）与 Commander 的 5 标签实时 TUI 页面、零 API Key 并发压测，以及面向多小时运行的混沌浸泡压测引擎 | [usage/cli-and-logging.md](usage/cli-and-logging.md)、[usage/testing.md](usage/testing.md) |
 
 ## 三、整体设计原则
 
@@ -116,5 +116,5 @@ flowchart TB
 6. [design/compaction.md](design/compaction.md) + `src/loops/compaction.ts`：理清独立压缩循环与 Turn 边界切分。
 7. [design/memory.md](design/memory.md) + `src/memory/` + `src/loops/memory-dream.ts`：理清 SQLite 存储、遗忘规则与记忆整理循环。
 8. [design/tools.md](design/tools.md) + `src/tools/`：理清工具注册、Schema 校验与内置工具。
-9. [usage/cli-and-logging.md](usage/cli-and-logging.md) + `src/logging/` + `src/tui/` + `src/simulation/`：理清结构化日志、Ink TUI 页面与离线并发模拟压测引擎。
+9. [usage/cli-and-logging.md](usage/cli-and-logging.md) + `src/logging/` + `src/tui/` + `src/simulation/`：理清结构化日志、OpenTUI 页面与离线并发模拟压测引擎。
 10. [usage/testing.md](usage/testing.md) + `src/simulation/{invariants,chaos,soak}.ts`：理清离线测试、真实模型测试与多小时浸泡压测体系。

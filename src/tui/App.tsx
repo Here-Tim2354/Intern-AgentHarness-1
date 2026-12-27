@@ -1,5 +1,6 @@
-import { Box, Text, useApp, useInput, usePaste, useWindowSize } from 'ink';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { ScrollBoxRenderable } from '@opentui/core';
+import { useKeyboard, useTerminalDimensions } from '@opentui/react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { StructuredLogger } from '../logging/logger.js';
 import { isValidLogLevel } from '../logging/sinks.js';
 import type { AgentRuntime } from '../runtime/agent-runtime.js';
@@ -21,8 +22,8 @@ import { CommandPalette } from './components/CommandPalette.js';
 import { Sidebar } from './components/Sidebar.js';
 import { SlashMenu } from './components/SlashMenu.js';
 import { ChatView, LogsView, MemoryView, SessionsView, SimView } from './components/Views.js';
-import { buildChatBlocks, clip, displayWidth } from './text-utils.js';
-import { RAIL_BORDER, SPINNER_FRAMES, sessionStatusColor, THEME } from './theme.js';
+import { buildChatBlocks, clip } from './text-utils.js';
+import { SPINNER_FRAMES, sessionStatusColor, THEME } from './theme.js';
 
 export type { TuiTab } from './commands.js';
 
@@ -61,14 +62,17 @@ export function TuiApp(props: TuiAppProps) {
     onExit,
   } = props;
 
-  const { exit } = useApp();
-  const windowSize = useWindowSize();
-  const termWidth = Math.max(68, windowSize.columns || 100);
-  const termHeight = Math.max(20, windowSize.rows || 30);
+  const dims = useTerminalDimensions();
+  const termWidth = Math.max(68, dims.width || 100);
+  const termHeight = Math.max(20, dims.height || 30);
+
+  const chatScrollRef = useRef<ScrollBoxRenderable | null>(null);
+  const logsScrollRef = useRef<ScrollBoxRenderable | null>(null);
 
   const [activeTab, setActiveTab] = useState<TuiTab>('chat');
   const [activeSessionId, setActiveSessionId] = useState<string>(initialSessionId);
   const [inputValue, setInputValue] = useState<string>('');
+  const [inputKey, setInputKey] = useState<number>(0);
   const [history, setHistory] = useState<string[]>([]);
   const [historyCursor, setHistoryCursor] = useState<number>(-1);
   const [notice, setNotice] = useState<string>('');
@@ -79,7 +83,6 @@ export function TuiApp(props: TuiAppProps) {
   const [paletteQuery, setPaletteQuery] = useState<string>('');
   const [paletteIndex, setPaletteIndex] = useState<number>(0);
   const [slashIndex, setSlashIndex] = useState<number>(0);
-  const [scrollOffset, setScrollOffset] = useState<number>(0);
   const [spinnerIdx, setSpinnerIdx] = useState<number>(0);
   const [tick, setTick] = useState<number>(0);
 
@@ -89,6 +92,12 @@ export function TuiApp(props: TuiAppProps) {
 
   const refresh = useCallback(() => {
     setTick((n) => n + 1);
+  }, []);
+
+  const resetInput = useCallback((nextValue = '') => {
+    setInputValue(nextValue);
+    setInputKey((k) => k + 1);
+    setSlashIndex(0);
   }, []);
 
   useEffect(() => {
@@ -101,8 +110,7 @@ export function TuiApp(props: TuiAppProps) {
 
   const handleExit = useCallback(() => {
     onExit?.();
-    exit();
-  }, [exit, onExit]);
+  }, [onExit]);
 
   const runSimAction = useCallback(
     async (sessionsArg?: number, turnsArg?: number, concurrencyArg?: number) => {
@@ -151,8 +159,7 @@ export function TuiApp(props: TuiAppProps) {
 
       setHistory((prev) => [...prev.slice(-49), line]);
       setHistoryCursor(-1);
-      setInputValue('');
-      setSlashIndex(0);
+      resetInput('');
 
       if (line === '/exit' || line === '/quit') {
         handleExit();
@@ -177,20 +184,17 @@ export function TuiApp(props: TuiAppProps) {
         const byNum = Number(arg);
         if (byNum >= 1 && byNum <= TABS.length) {
           setActiveTab(TABS[byNum - 1]!.id);
-          setScrollOffset(0);
           return;
         }
         const matched = TABS.find((t) => t.id === arg);
         if (matched) {
           setActiveTab(matched.id);
-          setScrollOffset(0);
         }
         return;
       }
 
       if (line === '/sessions' || line === '/todos') {
         setActiveTab('sessions');
-        setScrollOffset(0);
         setNotice('已切至会话与待办视图');
         refresh();
         return;
@@ -202,7 +206,6 @@ export function TuiApp(props: TuiAppProps) {
           setMemFilter(arg);
         }
         setActiveTab('memory');
-        setScrollOffset(0);
         setNotice('已切至记忆视图');
         refresh();
         return;
@@ -219,7 +222,6 @@ export function TuiApp(props: TuiAppProps) {
           }
         }
         setActiveTab('logs');
-        setScrollOffset(0);
         setNotice(`日志筛选：${arg || logFilter}`);
         refresh();
         return;
@@ -247,7 +249,6 @@ export function TuiApp(props: TuiAppProps) {
           });
           setActiveSessionId(created.id);
           setActiveTab('chat');
-          setScrollOffset(0);
           logger.info('tui', `创建并切换至新会话 ${created.id}`, { sessionId: created.id });
           setNotice(`已创建会话 ${created.id}（${created.title}）`);
         } catch (err) {
@@ -267,7 +268,6 @@ export function TuiApp(props: TuiAppProps) {
           const snap = runtime.getSession(targetId);
           setActiveSessionId(snap.metadata.id);
           setActiveTab('chat');
-          setScrollOffset(0);
           setNotice(`已切换至 ${snap.metadata.id}（${snap.metadata.status}）`);
         } catch (err) {
           setNotice(err instanceof Error ? err.message : String(err));
@@ -340,7 +340,6 @@ export function TuiApp(props: TuiAppProps) {
               ? remaining[0].metadata.id
               : runtime.createSession({ title: '默认窗口', projectPath }).id;
             setActiveSessionId(nextActive);
-            setScrollOffset(0);
           }
           setNotice(`已删除会话 ${targetId}`);
         } catch (err) {
@@ -366,7 +365,6 @@ export function TuiApp(props: TuiAppProps) {
       try {
         const submitted = runtime.submit(activeSessionId, text, delivery);
         setActiveTab('chat');
-        setScrollOffset(0);
         if (submitted.disposition === 'steered') {
           setNotice(`已发送强打断 Steering：${clip(text, 36)}`);
         } else if (submitted.disposition === 'queued') {
@@ -392,7 +390,17 @@ export function TuiApp(props: TuiAppProps) {
         refresh();
       }
     },
-    [activeSessionId, handleExit, logFilter, logger, projectPath, refresh, runSimAction, runtime],
+    [
+      activeSessionId,
+      handleExit,
+      logFilter,
+      logger,
+      projectPath,
+      refresh,
+      resetInput,
+      runSimAction,
+      runtime,
+    ],
   );
 
   const runCommandItem = useCallback(
@@ -401,13 +409,12 @@ export function TuiApp(props: TuiAppProps) {
       setPaletteQuery('');
       setPaletteIndex(0);
       if (item.mode === 'insert') {
-        setInputValue(item.slash);
-        setSlashIndex(0);
+        resetInput(item.slash);
         return;
       }
       void handleSubmit(item.slash);
     },
-    [handleSubmit],
+    [handleSubmit, resetInput],
   );
 
   const paletteItems = useMemo(() => filterCommands(paletteQuery), [paletteQuery]);
@@ -418,23 +425,33 @@ export function TuiApp(props: TuiAppProps) {
     return filterCommands(inputValue);
   }, [inputValue, paletteOpen]);
 
-  usePaste((text) => {
-    const cleaned = text.replace(/\r\n/g, ' ').replace(/[\r\n]/g, ' ');
-    if (paletteOpen) {
-      setPaletteQuery((prev) => prev + cleaned);
-      setPaletteIndex(0);
-    } else {
-      setInputValue((prev) => prev + cleaned);
-    }
-  });
+  const handleComposerSubmit = useCallback(
+    (val: string) => {
+      const candidate = val || inputValue;
+      if (slashMatches.length > 0) {
+        const exact = slashMatches.find((c) => c.slash.trim() === candidate.trim());
+        if (!exact) {
+          const picked = slashMatches[slashIndex];
+          if (picked) {
+            runCommandItem(picked);
+            return;
+          }
+        }
+      }
+      void handleSubmit(candidate);
+    },
+    [handleSubmit, inputValue, runCommandItem, slashIndex, slashMatches],
+  );
 
-  useInput((input, key) => {
-    if (key.ctrl && input === 'c') {
+  useKeyboard((key) => {
+    if (key.ctrl && key.name === 'c') {
+      key.preventDefault();
       handleExit();
       return;
     }
 
-    if (key.ctrl && input === 'p') {
+    if (key.ctrl && key.name === 'p') {
+      key.preventDefault();
       setPaletteOpen((open) => {
         if (!open) {
           setPaletteQuery('');
@@ -445,129 +462,117 @@ export function TuiApp(props: TuiAppProps) {
       return;
     }
 
-    if (key.ctrl && input === 'b') {
+    if (key.ctrl && key.name === 'b') {
+      key.preventDefault();
       setSidebarOpen((v) => !v);
       return;
     }
 
     if (paletteOpen) {
-      if (key.escape) {
+      if (key.name === 'escape') {
+        key.preventDefault();
         setPaletteOpen(false);
         return;
       }
-      if (key.upArrow) {
+      if (key.name === 'up') {
+        key.preventDefault();
         setPaletteIndex((i) =>
           paletteItems.length === 0 ? 0 : (i - 1 + paletteItems.length) % paletteItems.length,
         );
         return;
       }
-      if (key.downArrow) {
+      if (key.name === 'down') {
+        key.preventDefault();
         setPaletteIndex((i) => (paletteItems.length === 0 ? 0 : (i + 1) % paletteItems.length));
         return;
       }
-      if (key.return) {
+      if (key.name === 'return' || key.name === 'enter') {
+        key.preventDefault();
         const picked = paletteItems[paletteIndex];
         if (picked) runCommandItem(picked);
         return;
       }
-      if (key.backspace || key.delete) {
+      if (key.name === 'backspace') {
+        key.preventDefault();
         setPaletteQuery((prev) => prev.slice(0, -1));
         setPaletteIndex(0);
         return;
       }
-      if (!key.ctrl && !key.meta && input) {
-        setPaletteQuery((prev) => prev + input);
-        setPaletteIndex(0);
+      if (!key.ctrl && !key.meta && key.sequence && key.sequence.length >= 1) {
+        if (key.name !== 'tab' && key.name !== 'left' && key.name !== 'right') {
+          setPaletteQuery((prev) => prev + key.sequence);
+          setPaletteIndex(0);
+        }
       }
       return;
     }
 
-    if (key.escape) {
+    if (key.name === 'escape') {
       if (inputValue) {
-        setInputValue('');
-        setSlashIndex(0);
+        key.preventDefault();
+        resetInput('');
       }
       return;
     }
 
-    if (key.pageUp || (key.ctrl && input === 'u')) {
-      setScrollOffset((prev) => prev + 3);
+    if (key.name === 'pageup' || (key.ctrl && key.name === 'u')) {
+      key.preventDefault();
+      const target = activeTab === 'logs' ? logsScrollRef.current : chatScrollRef.current;
+      target?.scrollBy(-6);
       return;
     }
-    if (key.pageDown || (key.ctrl && input === 'd')) {
-      setScrollOffset((prev) => Math.max(0, prev - 3));
+    if (key.name === 'pagedown' || (key.ctrl && key.name === 'd')) {
+      key.preventDefault();
+      const target = activeTab === 'logs' ? logsScrollRef.current : chatScrollRef.current;
+      target?.scrollBy(6);
       return;
     }
 
-    if (key.tab) {
+    if (key.name === 'tab') {
+      key.preventDefault();
       if (slashMatches.length > 0 && !key.shift) {
         const picked = slashMatches[slashIndex] ?? slashMatches[0];
         if (picked) {
-          setInputValue(picked.slash);
-          setSlashIndex(0);
+          resetInput(picked.slash);
         }
         return;
       }
       const idx = TABS.findIndex((t) => t.id === activeTab);
       const delta = key.shift ? -1 : 1;
       setActiveTab(TABS[(idx + delta + TABS.length) % TABS.length]!.id);
-      setScrollOffset(0);
       return;
     }
 
-    if (key.return) {
-      if (slashMatches.length > 0 && inputValue !== slashMatches[slashIndex]?.slash.trim()) {
-        const exact = slashMatches.find((c) => c.slash.trim() === inputValue.trim());
-        if (!exact) {
-          const picked = slashMatches[slashIndex];
-          if (picked) {
-            runCommandItem(picked);
-            return;
-          }
-        }
-      }
-      void handleSubmit(inputValue);
-      return;
-    }
-
-    if (key.backspace || key.delete) {
-      setInputValue((prev) => prev.slice(0, -1));
-      setSlashIndex(0);
-      return;
-    }
-
-    if (key.upArrow) {
+    if (key.name === 'up') {
       if (slashMatches.length > 0) {
+        key.preventDefault();
         setSlashIndex((i) => (i - 1 + slashMatches.length) % slashMatches.length);
         return;
       }
       if (history.length === 0) return;
+      key.preventDefault();
       const nextCursor = historyCursor === -1 ? history.length - 1 : Math.max(0, historyCursor - 1);
       setHistoryCursor(nextCursor);
-      setInputValue(history[nextCursor] ?? '');
+      resetInput(history[nextCursor] ?? '');
       return;
     }
 
-    if (key.downArrow) {
+    if (key.name === 'down') {
       if (slashMatches.length > 0) {
+        key.preventDefault();
         setSlashIndex((i) => (i + 1) % slashMatches.length);
         return;
       }
       if (historyCursor === -1) return;
+      key.preventDefault();
       const nextCursor = historyCursor + 1;
       if (nextCursor >= history.length) {
         setHistoryCursor(-1);
-        setInputValue('');
+        resetInput('');
       } else {
         setHistoryCursor(nextCursor);
-        setInputValue(history[nextCursor] ?? '');
+        resetInput(history[nextCursor] ?? '');
       }
-      return;
-    }
-
-    if (!key.ctrl && !key.meta && input) {
-      setInputValue((prev) => prev + input);
-      setSlashIndex(0);
     }
   });
 
@@ -599,15 +604,13 @@ export function TuiApp(props: TuiAppProps) {
   const showSidebar = canShowSidebar && sidebarOpen;
   const sidebarWidth = showSidebar ? 30 : 0;
   const mainWidth = Math.max(40, termWidth - sidebarWidth);
-  const slashMenuRows = slashMatches.length > 0 ? Math.min(6, slashMatches.length) : 0;
-  const bodyHeight = Math.max(8, termHeight - 6 - slashMenuRows);
 
   const chatBlocks = useMemo(() => {
     void tick;
     return buildChatBlocks(
       runtime.getMessages(activeSessionId),
       activeSessionId,
-      Math.max(32, mainWidth - 4),
+      Math.max(32, mainWidth - 6),
     );
   }, [activeSessionId, mainWidth, runtime, tick]);
 
@@ -646,7 +649,7 @@ export function TuiApp(props: TuiAppProps) {
     void tick;
     return logger.query({
       ...(logFilter === 'all' ? {} : { level: logFilter }),
-      limit: 40,
+      limit: 80,
     });
   }, [logFilter, logger, tick]);
 
@@ -683,14 +686,8 @@ export function TuiApp(props: TuiAppProps) {
         snapshot.metadata.projectPath ? ` · ${clip(snapshot.metadata.projectPath, 20)}` : ''
       } · db ${clip(dbPath, 18)}`;
 
-  const maxInputVisible = Math.max(20, termWidth - 18);
-  const shownInput =
-    displayWidth(inputValue) > maxInputVisible
-      ? inputValue.slice(inputValue.length - Math.floor(maxInputVisible * 0.6))
-      : inputValue;
-
   return (
-    <Box
+    <box
       width={termWidth}
       height={termHeight}
       flexDirection="column"
@@ -698,55 +695,56 @@ export function TuiApp(props: TuiAppProps) {
       position="relative"
     >
       {/* 顶栏 */}
-      <Box
+      <box
+        flexDirection="row"
         justifyContent="space-between"
+        alignItems="center"
         backgroundColor={THEME.panel}
+        border={['bottom']}
         borderStyle="single"
-        borderBottom
-        borderTop={false}
-        borderLeft={false}
-        borderRight={false}
         borderColor={THEME.border}
         paddingX={1}
+        height={2}
         flexShrink={0}
+        width="100%"
       >
-        <Box gap={1}>
-          <Text bold color={THEME.text}>
-            AgentHarness
-          </Text>
-          <Text color={mode === 'sim' ? THEME.warn : THEME.ok}>[{mode.toUpperCase()}]</Text>
-          <Text color={sessionStatusColor(snapshot.metadata.status)}>
+        <box flexDirection="row" gap={1} alignItems="center">
+          <text fg={THEME.text}>
+            <b>AgentHarness</b>
+          </text>
+          <text fg={mode === 'sim' ? THEME.warn : THEME.ok}>[{mode.toUpperCase()}]</text>
+          <text fg={sessionStatusColor(snapshot.metadata.status)}>
             {isBusy ? spinnerFrame : '●'}
-          </Text>
-          <Text color={THEME.textSecondary}>{clip(snapshot.metadata.id, 18)}</Text>
-        </Box>
-        <Box gap={1}>
+          </text>
+          <text fg={THEME.textSecondary}>{clip(snapshot.metadata.id, 18)}</text>
+        </box>
+        <box flexDirection="row" gap={1} alignItems="center">
           {TABS.map((tab) => {
             const active = activeTab === tab.id;
             return (
-              <Box
+              <box
                 key={tab.id}
                 backgroundColor={active ? THEME.panelRaised : undefined}
                 paddingX={1}
+                height={1}
               >
-                <Text bold={active} color={active ? THEME.accent : THEME.textMuted}>
-                  {tab.label}
-                </Text>
-              </Box>
+                <text fg={active ? THEME.accent : THEME.textMuted}>
+                  {active ? <b>{tab.label}</b> : tab.label}
+                </text>
+              </box>
             );
           })}
-        </Box>
-      </Box>
+        </box>
+      </box>
 
       {/* 主体分栏 */}
-      <Box flexGrow={1} flexDirection="row">
-        <Box flexGrow={1} width={mainWidth} flexDirection="column">
+      <box flexGrow={1} flexDirection="row" width="100%">
+        <box flexGrow={1} width={mainWidth} flexDirection="column">
           {activeTab === 'chat' && (
             <ChatView
               blocks={chatBlocks}
               width={mainWidth}
-              bodyHeight={bodyHeight}
-              scrollOffset={scrollOffset}
+              scrollRef={chatScrollRef}
               isBusy={snapshot.metadata.status === 'running'}
               spinnerFrame={spinnerFrame}
               showSidebar={showSidebar}
@@ -761,8 +759,7 @@ export function TuiApp(props: TuiAppProps) {
               logCounts={logCounts}
               logFile={logFile}
               width={mainWidth}
-              bodyHeight={bodyHeight}
-              scrollOffset={scrollOffset}
+              scrollRef={logsScrollRef}
             />
           )}
           {activeTab === 'sessions' && (
@@ -782,7 +779,6 @@ export function TuiApp(props: TuiAppProps) {
               transcripts={transcripts}
               dbPath={dbPath}
               width={mainWidth}
-              bodyHeight={bodyHeight}
             />
           )}
           {activeTab === 'sim' && (
@@ -794,7 +790,7 @@ export function TuiApp(props: TuiAppProps) {
               width={mainWidth}
             />
           )}
-        </Box>
+        </box>
 
         {showSidebar && (
           <Sidebar
@@ -809,57 +805,74 @@ export function TuiApp(props: TuiAppProps) {
             dreamIntervalMin={dreamIntervalMin}
           />
         )}
-      </Box>
+      </box>
 
       {/* 斜杠指令联想菜单 */}
       {slashMatches.length > 0 && (
         <SlashMenu items={slashMatches} selectedIndex={slashIndex} width={termWidth} />
       )}
 
-      {/* 底部输入区 */}
-      <Box
+      {/* 底部输入区（OpenTUI 原生 Input） */}
+      <box
+        flexDirection="row"
         backgroundColor={THEME.panel}
-        borderStyle={RAIL_BORDER}
-        borderLeft
-        borderTop={false}
-        borderRight={false}
-        borderBottom={false}
+        border={['left']}
+        borderStyle="heavy"
         borderColor={composerRailColor}
         paddingX={1}
+        height={1}
         justifyContent="space-between"
+        alignItems="center"
         flexShrink={0}
+        width="100%"
       >
-        <Box flexGrow={1}>
-          <Text color={composerRailColor} bold>
-            ›{' '}
-          </Text>
-          {shownInput ? (
-            <Text color={THEME.text}>{shownInput}</Text>
-          ) : (
-            <Text color={THEME.textMuted}>
-              {snapshot.metadata.status === 'running'
+        <box flexDirection="row" flexGrow={1} alignItems="center" gap={1} height={1}>
+          <text fg={composerRailColor}>
+            <b>›</b>
+          </text>
+          <input
+            key={inputKey}
+            focused={!paletteOpen}
+            value={inputValue}
+            placeholder={
+              snapshot.metadata.status === 'running'
                 ? '输入补充排队，!文本 强打断，/abort 取消'
-                : '输入消息或 / 指令，按 Ctrl+P 打开命令面板'}
-            </Text>
-          )}
-          <Text color={THEME.accent}>▏</Text>
-        </Box>
-        <Text color={composerModeColor} bold>
-          {composerModeLabel}
-        </Text>
-      </Box>
+                : '输入消息或 / 指令，按 Ctrl+P 打开命令面板'
+            }
+            backgroundColor={THEME.panel}
+            focusedBackgroundColor={THEME.panel}
+            textColor={THEME.text}
+            focusedTextColor={THEME.text}
+            placeholderColor={THEME.textMuted}
+            cursorColor={THEME.accent}
+            flexGrow={1}
+            onInput={setInputValue}
+            onSubmit={handleComposerSubmit}
+          />
+        </box>
+        <text fg={composerModeColor}>
+          <b>{composerModeLabel}</b>
+        </text>
+      </box>
 
       {/* 底部状态栏 */}
-      <Box justifyContent="space-between" paddingX={1} flexShrink={0}>
-        <Text color={notice ? THEME.textSecondary : THEME.textMuted}>
+      <box
+        flexDirection="row"
+        justifyContent="space-between"
+        paddingX={1}
+        height={1}
+        flexShrink={0}
+        width="100%"
+      >
+        <text fg={notice ? THEME.textSecondary : THEME.textMuted} truncate>
           {clip(footerMeta, Math.max(20, termWidth - (termWidth >= 100 ? 48 : 30)))}
-        </Text>
-        <Text color={THEME.textMuted}>
+        </text>
+        <text fg={THEME.textMuted}>
           {termWidth >= 100
             ? 'Ctrl+P 命令 · Ctrl+B 侧栏 · Tab 切页 · Ctrl+C 退出'
             : 'Ctrl+P 命令 · Tab 切页 · Ctrl+C 退出'}
-        </Text>
-      </Box>
+        </text>
+      </box>
 
       {/* 悬浮命令面板 */}
       {paletteOpen && (
@@ -871,6 +884,6 @@ export function TuiApp(props: TuiAppProps) {
           termHeight={termHeight}
         />
       )}
-    </Box>
+    </box>
   );
 }

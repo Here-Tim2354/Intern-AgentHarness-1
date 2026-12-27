@@ -1,7 +1,6 @@
-import { Box, Text } from 'ink';
 import type { CommandItem } from '../commands.js';
 import { clip, padEndCols } from '../text-utils.js';
-import { ROUND_PANEL_BORDER, THEME } from '../theme.js';
+import { THEME } from '../theme.js';
 
 export interface CommandPaletteProps {
   query: string;
@@ -13,9 +12,9 @@ export interface CommandPaletteProps {
 
 export function CommandPalette(props: CommandPaletteProps) {
   const { query, items, selectedIndex, termWidth, termHeight } = props;
-  const width = Math.max(44, Math.min(68, termWidth - 8));
+  const width = Math.max(44, Math.min(70, termWidth - 8));
   const left = Math.max(1, Math.floor((termWidth - width) / 2));
-  const visibleCount = Math.max(4, Math.min(10, termHeight - 10));
+  const visibleCount = Math.max(4, Math.min(10, termHeight - 11));
   const top = Math.max(2, Math.floor((termHeight - visibleCount - 7) / 2));
   const inner = width - 4;
 
@@ -26,70 +25,71 @@ export function CommandPalette(props: CommandPaletteProps) {
   const visible = items.slice(windowStart, windowStart + visibleCount);
 
   return (
-    <Box
+    <box
       position="absolute"
-      marginLeft={left}
-      marginTop={top}
+      left={left}
+      top={top}
       width={width}
+      zIndex={20}
       flexDirection="column"
       backgroundColor={THEME.panel}
-      borderStyle={ROUND_PANEL_BORDER}
+      border
+      borderStyle="rounded"
       borderColor={THEME.borderFocus}
       paddingX={1}
     >
-      <Box justifyContent="space-between">
-        <Text bold color={THEME.text}>
-          命令面板
-        </Text>
-        <Text color={THEME.textMuted}>Esc</Text>
-      </Box>
+      <box flexDirection="row" justifyContent="space-between" width="100%">
+        <text fg={THEME.text}>
+          <b>命令面板</b>
+        </text>
+        <text fg={THEME.textMuted}>Esc</text>
+      </box>
 
-      <Box marginTop={0} marginBottom={0}>
-        <Text color={THEME.accent}>› </Text>
-        <Text color={query ? THEME.text : THEME.textMuted}>
-          {query || '输入指令名或关键词筛选…'}
-        </Text>
-        <Text color={THEME.accent}>▏</Text>
-      </Box>
+      <box flexDirection="row" width="100%">
+        <text fg={THEME.accent}>{'› '}</text>
+        <text fg={query ? THEME.text : THEME.textMuted}>{query || '输入指令名或关键词筛选…'}</text>
+        <text fg={THEME.accent}>▏</text>
+      </box>
 
-      <Text color={THEME.border}>{'─'.repeat(inner)}</Text>
+      <text fg={THEME.border}>{'─'.repeat(Math.max(10, inner))}</text>
 
-      <Box flexDirection="column">
+      <box flexDirection="column" width="100%">
         {visible.length === 0 ? (
-          <Text color={THEME.textMuted}>未匹配到指令</Text>
+          <text fg={THEME.textMuted}>未匹配到指令</text>
         ) : (
           visible.map((item, idx) => {
             const actualIndex = windowStart + idx;
             const active = actualIndex === selectedIndex;
-            const leftCol = `${item.title}`;
             const rightCol = item.shortcut ?? item.slash.trim();
             return (
-              <Box
+              <box
                 key={item.id}
+                flexDirection="row"
                 justifyContent="space-between"
+                width="100%"
                 backgroundColor={active ? THEME.panelRaised : undefined}
               >
-                <Text color={active ? THEME.text : THEME.textSecondary} bold={active}>
-                  <Text color={active ? THEME.accent : THEME.panel}>{active ? '┃' : ' '}</Text>{' '}
-                  {padEndCols(leftCol, Math.min(18, Math.floor(inner * 0.36)))}{' '}
-                  <Text color={THEME.textMuted}>
+                <text fg={active ? THEME.text : THEME.textSecondary} truncate>
+                  <span fg={active ? THEME.accent : THEME.panel}>{active ? '┃' : ' '}</span>{' '}
+                  {padEndCols(item.title, Math.min(18, Math.floor(inner * 0.34)))}{' '}
+                  <span fg={THEME.textMuted}>
                     {clip(item.description, Math.max(10, inner - 32))}
-                  </Text>
-                </Text>
-                <Text color={active ? THEME.accent : THEME.textMuted}>{clip(rightCol, 14)}</Text>
-              </Box>
+                  </span>
+                </text>
+                <text fg={active ? THEME.accent : THEME.textMuted}>{clip(rightCol, 14)}</text>
+              </box>
             );
           })
         )}
-      </Box>
+      </box>
 
-      <Text color={THEME.border}>{'─'.repeat(inner)}</Text>
-      <Box justifyContent="space-between">
-        <Text color={THEME.textMuted}>↑↓ 选择 · Enter 执行</Text>
-        <Text color={THEME.textMuted}>
+      <text fg={THEME.border}>{'─'.repeat(Math.max(10, inner))}</text>
+      <box flexDirection="row" justifyContent="space-between" width="100%">
+        <text fg={THEME.textMuted}>↑↓ 选择 · Enter 执行</text>
+        <text fg={THEME.textMuted}>
           {items.length > 0 ? `${selectedIndex + 1}/${items.length}` : '0/0'}
-        </Text>
-      </Box>
-    </Box>
+        </text>
+      </box>
+    </box>
   );
 }

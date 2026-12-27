@@ -1,6 +1,6 @@
 # 日志系统、TUI 页面与 CLI 入口
 
-本文档说明结构化日志系统、基于 Ink 和 Commander 的终端页面以及交互命令规范。顶层宿主见 [runtime.md](../design/runtime.md)，测试分层与长时浸泡压测见 [testing.md](testing.md)。
+本文档说明结构化日志系统、基于 OpenTUI（`@opentui/react` + `@opentui/core`，运行于 Bun）和 Commander 的终端页面以及交互命令规范。顶层宿主见 [runtime.md](../design/runtime.md)，测试分层与长时浸泡压测见 [testing.md](testing.md)。
 
 源码位置：`src/types/logging.ts`、`src/logging/`、`src/tui/`、`src/cli.ts`、`src/simulation/sim-llm.ts`、`src/simulation/runner.ts`
 
@@ -18,7 +18,7 @@ flowchart LR
     LOGGER --> S2["JsonlFileLogSink (追加写 JSONL 文件)"]
     LOGGER --> S3["ConsoleLogSink (仅非 TUI 模式使用)"]
 
-    S1 --> TUI["Ink TUI 实时日志条与日志页"]
+    S1 --> TUI["OpenTUI 实时日志条与日志页"]
     S2 --> DISK["本地 *.jsonl 日志文件"]
 ```
 
@@ -28,16 +28,16 @@ flowchart LR
 2. **Trace 自动映射**：`attachLoggerToRuntime` 订阅 `AgentRuntime` 的全量 `TraceEvent` 并按事件性质定级。`hook_error` 和 `error` 记为 `error`，`steered`、`max_steps_reached` 以及失败的 `tool_result` 记为 `warn`，工具调用和压缩、记忆整理及运行起止记为 `info`，单步细节记为 `debug`。
 3. **多槽隔离与落盘**：`MemoryLogSink` 保留最近 1000 条结构化日志供 TUI 实时订阅和条件查询。配置 `AGENT_LOG_FILE` 或 `--log-file` 后，`JsonlFileLogSink` 按行追加完整 JSON 到磁盘，单个槽抛错不影响主流程。
 
-## 二、Ink TUI 页面与交互指令
+## 二、OpenTUI 页面与交互指令
 
-交互层采用 `ink` v8（启用全屏交替屏幕缓冲区与增量渲染）和 `commander`（CLI 参数与子命令解析器）。在 TTY 终端中默认启动全屏分栏 TUI 页面，非 TTY 管道或指定 `--plain` 时自动回退为纯文本行交互模式。
+交互层采用 `@opentui/react` 与 `@opentui/core`（由 Zig 原生渲染引擎驱动，运行于 Bun，启用 `alternate-screen` 交替屏幕缓冲区与鼠标支持）和 `commander`（CLI 参数与子命令解析器）。在 TTY 终端中默认启动全屏分栏 TUI 页面，非 TTY 管道或指定 `--plain` 时自动回退为纯文本行交互模式。`src/cli.ts` 仅在进入 TTY 终端界面时动态加载 `src/tui/`，纯 Node.js 环境仍可直接导入核心库或运行 `--plain`。
 
 ### 界面布局与配色
 
-1. **中性灰阶加单一主色**：采用纯净深色灰阶基底（`#0f1115` / `#161920` / `#1e222c`）配单一主色 `#4f9cf9`，状态色仅用于状态圆点与简短标签，同时兼容 16 色终端降级。
+1. **中性灰阶加单一主色**：采用纯净深色灰阶基底（`#0f1115` / `#161920` / `#1e222c`）配单一主色 `#4f9cf9`，状态色仅用于状态圆点与简短状态标签。
 2. **自适应分栏**：终端宽度 `>= 96` 列时右侧显示可折叠状态栏（会话、待办、记忆与实时运行日志）。窄屏自动收起侧栏，在对话视图底部保留 3 行实时日志条。
-3. **消息与工具折叠**：用户消息左侧带主色竖条，工具调用与结果合并为单行摘要并支持 `wrap="truncate-end"` 防换行溢出，模型回复支持多行自动换行。
-4. **命令面板与斜杠联想**：按 `Ctrl+P` 打开悬浮命令面板（支持实时关键词筛选），输入 `/` 时在输入框上方弹出命令联想菜单，支持括号粘贴（`usePaste`）与宽窄屏实时重排。
+3. **原生滚动与单行工具摘要**：对话、日志、会话和记忆视图统一使用 OpenTUI 原生 `<scrollbox>`（对话流启用 `stickyScroll` 自动贴底，带原生细滑块）。工具调用与结果合并为单行摘要并启用 `truncate`，模型回复支持多行自动换行与鼠标选中。
+4. **原生输入框与命令面板**：底部输入框使用 OpenTUI 原生 `<input>`（支持原生光标移动、粘贴与行内编辑）。按 `Ctrl+P` 打开居中的悬浮命令面板（`position="absolute"` + 圆角边框），输入 `/` 时在输入框上方弹出命令联想菜单。空会话显示 `<ascii-font>` 欢迎标题与 4 条快捷示例。
 
 ### 快捷键
 
