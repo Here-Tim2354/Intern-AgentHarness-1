@@ -87,7 +87,7 @@ flowchart LR
 # 1. 启动 TUI（读取 OPENAI_API_KEY 或 DEEPSEEK_API_KEY，默认优先 Responses API）
 pnpm dev
 
-# 2. 指定协议模式与思考强度（如 DeepSeek high）
+# 2. 指定协议模式与思考强度（如 DeepSeek high），或用 --no-pwsh 禁用 pwsh 命令行工具
 pnpm dev -- --api-mode responses --reasoning high
 
 # 3. 离线模拟模式启动 TUI（零 API Key，使用内置 SimulationLLMClient）

@@ -77,7 +77,7 @@ flowchart TB
     COMP --> LLM
     DREAM --> LLM
 
-    REG --> TOOLS["todo / calculator / weather(Open-Meteo) / memory"]
+    REG --> TOOLS["todo / calculator / weather(Open-Meteo) / memory / pwsh"]
     TOOLS --> SQLITE["SqliteMemoryStore (node:sqlite)"]
     DREAM --> SQLITE
     HOOK -. "超阈值触发" .-> COMP
@@ -92,7 +92,7 @@ flowchart TB
 | 纯会话状态机 | `src/session/` | `SessionManager` 仅管理元数据、消息历史与状态流转。`SessionInputQueue` 承载强打断 Steering 与 Follow-up 排队。`FileSessionTranscriptStore` 按 `<dir>/<sessionId>.jsonl` 落盘并支持重启恢复 |
 | 三类独立循环 | `src/loops/` | 无状态函数设计：`runCoreLoop` 驱动双层 ReAct 与双抢占点，`runCompactionLoop` 保护 Turn 边界生成滚动摘要并支持规则降级，`runMemoryDreamLoop` 周期整理长期记忆 |
 | 纯代码 Hook | `src/hooks/` | 暴露 8 个生命周期时机与 4 种显式 `placement`，负责工具输出截断和阻断，同时提供自动压缩写回与简要记忆注入，单个 Hook 抛错隔离不影响主循环 |
-| 模型与工具层 | `src/llm/`、`src/tools/` | `OpenAIAdapter` 优先 Responses API 并自动透传 `reasoningItems`。`parseModelOutput` 优先原生 `tool_calls` 并回退解析文本格式。工具层负责 Schema 校验，内置 `todo` 与 `calculator`，并接入 Open-Meteo 真实 `weather` 和 `memory` |
+| 模型与工具层 | `src/llm/`、`src/tools/` | `OpenAIAdapter` 优先 Responses API 并自动透传 `reasoningItems`。`parseModelOutput` 优先原生 `tool_calls` 并回退解析文本格式。工具层负责 Schema 校验，内置 `todo`、`calculator`、`weather`、`memory` 和带安全提示词与高风险拦截的 `pwsh` |
 | 日志与压测 | `src/logging/`、`src/tui/`、`src/simulation/` | 四级结构化日志与多槽落盘、5 标签实时 OpenTUI 页面，以及支持混沌故障注入、不变量全检与磁盘重启演练的长时浸泡引擎 |
 
 ### Context 信息边界与压缩策略
@@ -122,7 +122,7 @@ flowchart TB
 
 | 套件 | 命令 | 规模与覆盖范围 |
 | --- | --- | --- |
-| 离线确定性单测与压测 | `pnpm check` | **14 个 Vitest 文件 / 73 条用例 + 1 个 Bun OpenTUI 文件 / 2 条用例**（零 API Key）。涵盖核心循环、双窗口隔离、Hook、压缩写回、Steering / Follow-up 队列、SQLite 记忆、Dream 整理、JSONL 崩溃恢复、32 并发混沌浸泡和 OpenTUI 宽窄屏渲染 |
+| 离线确定性单测与压测 | `pnpm check` | **15 个 Vitest 文件 / 78 条用例 + 1 个 Bun OpenTUI 文件 / 2 条用例**（零 API Key）。涵盖核心循环、双窗口隔离、Hook、压缩写回、Steering / Follow-up 队列、SQLite 记忆、Dream 整理、JSONL 崩溃恢复、`pwsh` 安全拦截与进程中止、32 并发混沌浸泡和 OpenTUI 宽窄屏渲染 |
 | 真实模型全链路与工程压测 | `pnpm test:live` | **3 个文件 / 14 条用例**（实跑 `deepseek-flash` `high` + OpenAI Responses API 全过）。涵盖真实 Open-Meteo 天气链和双窗口隔离，以及跨重启检索 `.jsonl`、真实压缩与 Dream 整理。高压与工程题包含 12KB 日志截断加 503 自纠、双纪元重启浸泡、**`256×256` GEMM + Softmax 算子优化（实测 3.32x–4.61x 加速，误差 `<= 2.22e-15`）**和**从零实现并发 DAG 调度器加 Steering 强插优先级需求（7/7 -> 8/8 独立测试验真）** |
 
 ## 五、文档索引

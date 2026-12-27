@@ -1,6 +1,7 @@
 import type { MemoryStore, SessionTranscriptStore, Tool } from '../types/index.js';
 import { createCalculatorTool } from './calculator.js';
 import { createMemoryTool } from './memory.js';
+import { createPwshTool, type PwshToolOptions } from './pwsh.js';
 import { createTodoTool, TodoStore } from './todo.js';
 import { createWeatherTool, type WeatherProvider } from './weather.js';
 
@@ -11,6 +12,12 @@ export {
   type MemoryDreamToolOptions,
   type MemoryToolOptions,
 } from './memory.js';
+export {
+  createPwshTool,
+  detectDestructivePwshCommand,
+  PWSH_SAFETY_PROMPT,
+  type PwshToolOptions,
+} from './pwsh.js';
 export { ToolRegistry } from './registry.js';
 export {
   createTodoSessionResource,
@@ -35,6 +42,8 @@ export interface DefaultToolsOptions {
   weatherProvider?: WeatherProvider;
   memoryStore?: MemoryStore;
   sessionStore?: SessionTranscriptStore;
+  /** 可选启用 PowerShell 7（pwsh）工具（传 true 使用默认安全配置） */
+  pwsh?: boolean | PwshToolOptions;
 }
 
 export function createDefaultTools(options: TodoStore | DefaultToolsOptions = {}): {
@@ -45,6 +54,7 @@ export function createDefaultTools(options: TodoStore | DefaultToolsOptions = {}
   const weatherProvider = options instanceof TodoStore ? undefined : options.weatherProvider;
   const memoryStore = options instanceof TodoStore ? undefined : options.memoryStore;
   const sessionStore = options instanceof TodoStore ? undefined : options.sessionStore;
+  const pwshOption = options instanceof TodoStore ? undefined : options.pwsh;
 
   const tools: Tool[] = [
     createTodoTool(todoStore),
@@ -53,6 +63,9 @@ export function createDefaultTools(options: TodoStore | DefaultToolsOptions = {}
   ];
   if (memoryStore) {
     tools.push(createMemoryTool(memoryStore, { sessionStore }));
+  }
+  if (pwshOption) {
+    tools.push(createPwshTool(typeof pwshOption === 'object' ? pwshOption : undefined));
   }
 
   return {

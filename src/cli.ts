@@ -37,6 +37,7 @@ interface InteractiveCliOptions {
   dreamInterval?: string;
   reasoning?: string;
   apiMode?: string;
+  pwsh?: boolean;
 }
 
 interface SimSubcommandOptions {
@@ -147,6 +148,7 @@ async function runInteractive(opts: InteractiveCliOptions): Promise<void> {
     sessionsDir,
     logFile,
     logLevel,
+    pwsh: opts.pwsh !== false,
     memoryDreamSchedule: dreamIntervalMs > 0 ? { intervalMs: dreamIntervalMs } : false,
   });
 
@@ -611,6 +613,7 @@ async function main(): Promise<void> {
       '--api-mode <mode>',
       '协议模式（auto 优先 Responses API / responses / chat_completions）',
     )
+    .option('--no-pwsh', '禁用 pwsh 命令行工具')
     .action(async (opts: InteractiveCliOptions) => {
       await runInteractive(opts);
     });

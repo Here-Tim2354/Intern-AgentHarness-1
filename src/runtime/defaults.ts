@@ -16,6 +16,7 @@ import {
 import {
   createDefaultTools,
   createTodoSessionResource,
+  type PwshToolOptions,
   TodoStore,
   type WeatherProvider,
 } from '../tools/index.js';
@@ -57,6 +58,8 @@ export interface DefaultRuntimeOptions {
   memoryIndexHook?: boolean | MemoryIndexHookOptions;
   /** 可选开启周期性记忆整理调度器（传 true 默认每 30 分钟，也可传自定义间隔） */
   memoryDreamSchedule?: boolean | MemoryDreamSchedulerOptions;
+  /** PowerShell 7（pwsh）工具配置（默认开启并启用破坏性命令拦截；传 false 关闭） */
+  pwsh?: boolean | PwshToolOptions;
   extraTools?: readonly Tool[];
   extraHooks?: readonly AgentHook[];
   extraSessionResources?: readonly SessionResourceLifecycle[];
@@ -86,7 +89,7 @@ export interface DefaultRuntimeBundle {
 
 /**
  * 组装默认开箱即用的 AgentRuntime 实例：
- * - 默认工具：todo、calculator、weather、memory（支持历史会话文件检索）
+ * - 默认工具：todo、calculator、weather、memory（支持历史会话文件检索）、pwsh（带安全提示词与高风险命令拦截）
  * - 默认会话资源：TodoStore 1-to-1 生命周期绑定
  * - 默认会话记录存储：配置 sessionsDir 时写盘 JSONL，未配置时使用内存检索存储
  * - 默认记忆存储：基于 node:sqlite 的 SqliteMemoryStore
@@ -106,6 +109,7 @@ export function createDefaultRuntime(options: DefaultRuntimeOptions = {}): Defau
     weatherProvider: options.weatherProvider,
     memoryStore,
     sessionStore,
+    pwsh: options.pwsh === false ? false : (options.pwsh ?? true),
   });
 
   const runtime = new AgentRuntime({

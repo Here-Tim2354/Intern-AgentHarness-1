@@ -8,7 +8,7 @@
 
 | 测试层级 | 命令 | 规模与验证重点 |
 | --- | --- | --- |
-| 离线确定性测试 | `pnpm check` | 14 个 Vitest 文件 / 73 条用例 + 1 个 Bun OpenTUI 文件 / 2 条用例（零 API Key）。覆盖解析器、核心循环、Hook、压缩写回、Steering / Follow-up 队列、SQLite 记忆、Dream 整理、JSONL 恢复、32 并发浸泡和 OpenTUI 宽窄屏渲染 |
+| 离线确定性测试 | `pnpm check` | 15 个 Vitest 文件 / 78 条用例 + 1 个 Bun OpenTUI 文件 / 2 条用例（零 API Key）。覆盖解析器、核心循环、Hook、压缩写回、Steering / Follow-up 队列、SQLite 记忆、Dream 整理、JSONL 恢复、`pwsh` 安全拦截与进程中止、32 并发浸泡和 OpenTUI 宽窄屏渲染 |
 | 真实模型集成与工程题 | `pnpm test:live` | 3 个测试文件 / 14 条用例（基于 `deepseek-flash` `high` + Responses API）。覆盖真实天气链、记忆替代、跨重启检索、12KB 截断自纠、算子优化与并发 DAG 调度器 |
 | 四轨道长时浸泡引擎 | `pnpm soak` | 支持数秒回归到多小时连续运行（`sim` 或 `live` 模式），验证磁盘重启恢复、内存水位、Token 预算熔断和一致性规则 |
 
@@ -92,7 +92,7 @@ pnpm soak -- --mode live --duration 4h --concurrency 2 --restarts 3 --turn-delay
 
 | 压测项 | 模式与规模 | 关键实测指标 |
 | --- | --- | --- |
-| 离线全量回归（`pnpm check`） | 14 个 Vitest 文件 / 73 条用例 + 1 个 Bun OpenTUI 文件 / 2 条用例（含 32 并发调用与 24 轮滚动压缩，外加混沌回滚和多纪元浸泡） | 全部通过，0 协议异常，0 孤儿文件，0 跨用户泄漏 |
+| 离线全量回归（`pnpm check`） | 15 个 Vitest 文件 / 78 条用例 + 1 个 Bun OpenTUI 文件 / 2 条用例（含 32 并发调用与 24 轮滚动压缩，外加混沌回滚和多纪元浸泡） | 全部通过，0 协议异常，0 孤儿文件，0 跨用户泄漏 |
 | 离线 CLI 浸泡冒烟（`pnpm soak`） | `sim` 模式 3 秒（4 并发、中途 1 次磁盘重启） | 创建 120 / 销毁 119 会话，拦截 714 次非法操作，完成 171 轮对话，锚点回忆 PASS，堆净增 +4.62 MB |
 | 真实模型集成与抗压（`pnpm test:live`） | `deepseek-flash`（`high` 思考，Responses API）12 条用例，含 12KB 日志截断 + 503 自纠重试、双纪元浸泡与多轮项目演进跨重启验收 | 12 / 12 全部通过，100% 命中 Responses API，跨压缩、双次 Steering 与磁盘重启后目标准确召回 |
 | 真实模型算子优化（`hard-engineering-live` #1） | 隔离工作区优化 `256×256` GEMM 与数值稳定 Softmax，只读防作弊 `bench.mjs` 独立复跑 | 两次独立实跑均通过，实测加速 **3.32x–4.61x**（`21.38ms -> 6.44ms` / `33.35ms -> 7.24ms`），最大误差 `<= 2.22e-15`，极端 logits 零溢出 |

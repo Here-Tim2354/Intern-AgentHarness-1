@@ -2,7 +2,7 @@
 
 本文档说明工具的接口契约、注册校验流程及新增规范。同时给出有状态工具 `todo` 的会话绑定，以及 `weather` 的真实天气查询接口设计。
 
-源码位置：`src/types/tool.ts`、`src/tools/registry.ts`、`src/tools/validator.ts`、`src/tools/todo.ts`、`src/tools/calculator.ts`、`src/tools/weather.ts`、`src/tools/memory.ts`、`src/tools/index.ts`
+源码位置：`src/types/tool.ts`、`src/tools/registry.ts`、`src/tools/validator.ts`、`src/tools/todo.ts`、`src/tools/calculator.ts`、`src/tools/weather.ts`、`src/tools/memory.ts`、`src/tools/pwsh.ts`、`src/tools/index.ts`
 
 ## 一、工具全生命周期流程
 
@@ -253,6 +253,7 @@ export interface WeatherProvider {
 | `weather` | `src/tools/weather.ts` | 无状态（外部 HTTP 接口） | `city` | 通过 `WeatherProvider` 接入 Open-Meteo 真实天气查询，支持超时与后缀回退 |
 | `memory` | `src/tools/memory.ts` | 按 `(userId, projectPath)` 隔离，支持全局共享 | `action`、`id`、`targetSessionId`、`query`、`scope`、`kind`、`title`、`content` | 长期记忆渐进读写 + 历史会话 `.jsonl` 检索与分页阅读（详见 [memory.md](memory.md)） |
 | `memory_dream` | `src/tools/memory.ts` | 锁定单一 `(userId, projectPath)` 作用域 | `action`、`id`、`targetSessionId`、`sourceIds`、`query`、`title`、`content` | 仅供 `runMemoryDreamLoop` 独立注册表使用，提供当前作用域完整记忆增删查改整理与历史会话只读查阅 |
+| `pwsh` | `src/tools/pwsh.ts` | 优先使用会话 `projectPath` 或 `defaultCwd`（支持 `allowedRoot` 限制） | `command`、`cwd`、`timeoutMs` | 调用 PowerShell 7 执行命令并返回 UTF-8 `stdout` / `stderr` 与 `exitCode`。内置 `PWSH_SAFETY_PROMPT` 安全提示词和 `detectDestructivePwshCommand` 高风险命令拦截，支持超时与 `AbortSignal` 强杀进程树 |
 
 ## 七、新增工具步骤
 
