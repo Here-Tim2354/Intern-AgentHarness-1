@@ -20,6 +20,7 @@
 | 12. 默认 `app/` 配置与落盘目录（12-27） | 要求补齐 `app/` 配置目录，默认落盘会话与运行配置 | 新增 `src/runtime/app-dir.ts`（`config.json` 白名单非密钥配置与原子写），为 `TodoStore` 增加可选 JSON 持久化，CLI 默认落盘 `./app/`（含 `sessions/`、`memory.sqlite`、`todos.json`、`logs/app.jsonl`），并提供 `--app-dir` 与 `--no-persist` |
 | 13. 清理 TUI 中的测试与工程术语（12-27） | 要求从产品和用户视角审视 TUI，移除测试相关概念 | 移除 `5 压测` 标签、`SimView`、`/sim` 交互指令及内部实现术语，将交互界面精简为 `1 对话`、`2 会话`、`3 记忆`、`4 日志` 四个标签并改为面向用户的自然中文文案（保留 `pnpm sim` 与 `pnpm soak` 命令行子命令） |
 | 14. TUI 支持展开思考过程与工具结果（12-27） | 要求允许展开模型输出过程并查看工具调用结果 | `buildChatBlocks` 保留完整 `thought`、格式化工具参数/结果与完整对话摘要，`ChatView` 支持 `Ctrl+O`、`/details` 全局切换与鼠标点击单条展开/收起，流式思考同样支持完整展开 |
+| 15. 原生 Markdown 表格渲染与系统提示词元认知（12-27） | 要求 OpenTUI 渲染 Markdown（含表格），并在提示词中赋予 AI 对本项目的元认知 | 接入 OpenTUI 原生 `<markdown>` 与 `SyntaxStyle`（含 `grid` 表格和自定义代码块渲染），同时在 `DEFAULT_SYSTEM_PROMPT` 补入多会话隔离、本地 `app/` 持久化、改向与截断压缩边界、分层记忆和展示能力说明 |
 
 ---
 

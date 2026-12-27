@@ -226,4 +226,77 @@ describe('OpenTUI 页面渲染校验', () => {
       logger.close();
     }
   });
+
+  it('原生渲染助手回复中的 Markdown、代码块与 CJK 表格', async () => {
+    const mdReply = [
+      '# 汇总说明',
+      '',
+      '包含 **加粗** 与 `pnpm check`。',
+      '',
+      '| 模块 | 状态 |',
+      '| --- | --- |',
+      '| 会话管理 | 已落盘 |',
+      '| 表格渲染 | 已启用 |',
+      '',
+      '```ts',
+      'const ok = true;',
+      '```',
+    ].join('\n');
+
+    const mdLLM: LLMClient = {
+      async chat() {
+        return {
+          content: mdReply,
+          toolCalls: [],
+          finishReason: 'stop',
+        };
+      },
+    };
+
+    const { runtime, todoStore, memoryStore, sessionStore, logger } = createDefaultRuntime({
+      llm: mdLLM,
+      weatherProvider: new MockWeatherProvider(),
+      pwsh: false,
+    });
+
+    try {
+      runtime.createSession({ id: 'win-1', userId: 'tim', title: 'MD窗口' });
+      await runtime.chat('win-1', '用表格总结一下');
+
+      const { renderer, renderOnce, captureCharFrame } = await testRender(
+        <TuiApp
+          runtime={runtime}
+          todoStore={todoStore}
+          memoryStore={memoryStore}
+          sessionStore={sessionStore}
+          logger={logger}
+          initialSessionId="win-1"
+          mode="live"
+          dbPath=":memory:"
+          dreamIntervalMin={30}
+        />,
+        { width: 120, height: 32 },
+      );
+
+      try {
+        await renderOnce();
+        const frame = captureCharFrame();
+        expect(frame).toContain('汇总说明');
+        expect(frame).toContain('加粗');
+        expect(frame).toContain('pnpm check');
+        expect(frame).toContain('┌');
+        expect(frame).toContain('模块');
+        expect(frame).toContain('会话管理');
+        expect(frame).toContain('表格渲染');
+        expect(frame).toContain('└');
+        expect(frame).toContain('const ok = true;');
+        expect(frame).not.toContain('**加粗**');
+      } finally {
+        renderer.destroy();
+      }
+    } finally {
+      runtime.dispose();
+      logger.close();
+    }
+  });
 });

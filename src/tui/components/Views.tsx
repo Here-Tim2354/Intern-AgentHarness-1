@@ -13,6 +13,7 @@ import type {
 import { QUICK_PROMPTS } from '../commands.js';
 import { type ChatBlock, clip, displayWidth, padEndCols, wrapText } from '../text-utils.js';
 import { levelColor, sessionStatusColor, THEME } from '../theme.js';
+import { MarkdownView, useMarkdownStyle } from './MarkdownView.js';
 
 export function ChatView(props: {
   blocks: readonly ChatBlock[];
@@ -48,7 +49,7 @@ export function ChatView(props: {
   } = props;
   const showCompactLogStrip = !showSidebar;
   const rule = '─'.repeat(Math.max(16, width - 2));
-  const streamLines = streamingText ? wrapText(streamingText, Math.max(20, width - 8)) : [];
+  const markdownStyle = useMarkdownStyle();
   const streamReasoningLines = streamingReasoning
     ? wrapText(streamingReasoning, Math.max(20, width - 8))
     : [];
@@ -251,9 +252,17 @@ export function ChatView(props: {
                       </text>
                       {collapsible && expanded ? <text fg={THEME.textMuted}>收起</text> : null}
                     </box>
-                    <text fg={THEME.textSecondary} selectable wrapMode="word">
-                      {visibleLines.join('\n')}
-                    </text>
+                    {expanded ? (
+                      <MarkdownView
+                        content={b.rawContent}
+                        syntaxStyle={markdownStyle}
+                        fg={THEME.textSecondary}
+                      />
+                    ) : (
+                      <text fg={THEME.textSecondary} selectable wrapMode="word">
+                        {visibleLines.join('\n')}
+                      </text>
+                    )}
                   </box>
                 );
               }
@@ -266,9 +275,7 @@ export function ChatView(props: {
                     </text>
                     {b.steered ? <text fg={THEME.warn}>已改向</text> : null}
                   </box>
-                  <text fg={THEME.text} selectable wrapMode="word">
-                    {b.lines.join('\n')}
-                  </text>
+                  <MarkdownView content={b.rawContent} syntaxStyle={markdownStyle} />
                 </box>
               );
             })}
@@ -315,10 +322,7 @@ export function ChatView(props: {
                     <b>Agent</b>
                   </text>
                 </box>
-                <text fg={THEME.text} selectable wrapMode="char">
-                  {streamLines.join('\n')}
-                  <span fg={THEME.accent}>▏</span>
-                </text>
+                <MarkdownView content={streamingText} syntaxStyle={markdownStyle} streaming />
               </box>
             ) : isBusy ? (
               streamingReasoning && showDetails ? (

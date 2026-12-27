@@ -108,6 +108,7 @@ export type ChatBlock =
       kind: 'assistant';
       key: string;
       steered: boolean;
+      rawContent: string;
       lines: string[];
     }
   | {
@@ -123,6 +124,7 @@ export type ChatBlock =
   | {
       kind: 'summary';
       key: string;
+      rawContent: string;
       preview: string;
       lines: string[];
     };
@@ -159,6 +161,7 @@ export function buildChatBlocks(
       blocks.push({
         kind: 'summary',
         key,
+        rawContent: cleaned,
         preview: clip(cleaned, Math.max(20, contentWidth - 16)),
         lines: wrapText(cleaned, Math.max(20, contentWidth - 4)),
       });
@@ -208,21 +211,25 @@ export function buildChatBlocks(
           });
         }
         if (msg.content?.trim()) {
+          const text = msg.content.trim();
           blocks.push({
             kind: 'assistant',
             key: `${key}-text`,
             steered: Boolean(msg.steered),
-            lines: wrapText(msg.content.trim(), Math.max(20, contentWidth - 4)),
+            rawContent: text,
+            lines: wrapText(text, Math.max(20, contentWidth - 4)),
           });
         }
         continue;
       }
 
+      const text = msg.content ?? '';
       blocks.push({
         kind: 'assistant',
         key,
         steered: Boolean(msg.steered),
-        lines: wrapText(msg.content ?? '', Math.max(20, contentWidth - 4)),
+        rawContent: text,
+        lines: wrapText(text, Math.max(20, contentWidth - 4)),
       });
       continue;
     }

@@ -123,7 +123,7 @@ flowchart TB
 
 | 套件 | 命令 | 规模与覆盖范围 |
 | --- | --- | --- |
-| 离线确定性单测与压测 | `pnpm check` | **17 个 Vitest 文件 / 90 条用例 + 1 个 Bun OpenTUI 文件 / 3 条用例**（零 API Key）。涵盖核心循环、双窗口隔离、Hook、压缩写回、Steering / Follow-up 队列、SQLite 记忆、Dream 整理、`app/` 配置与全量落盘恢复、`pwsh` 安全拦截与进程中止、CJK 安全双协议流式输出、32 并发混沌浸泡和 OpenTUI 宽窄屏与详情展开渲染 |
+| 离线确定性单测与压测 | `pnpm check` | **17 个 Vitest 文件 / 90 条用例 + 1 个 Bun OpenTUI 文件 / 4 条用例**（零 API Key）。涵盖核心循环、双窗口隔离、Hook、压缩写回、Steering / Follow-up 队列、SQLite 记忆、Dream 整理、`app/` 配置与全量落盘恢复、`pwsh` 安全拦截与进程中止、CJK 安全双协议流式输出、32 并发混沌浸泡和 OpenTUI 宽窄屏、详情展开与 Markdown 表格渲染 |
 | 真实模型全链路与工程压测 | `pnpm test:live` | **3 个文件 / 14 条用例**（实跑 `deepseek-flash` `high` + OpenAI Responses API 全过）。涵盖真实 Open-Meteo 天气链和双窗口隔离，以及跨重启检索 `.jsonl`、真实压缩与 Dream 整理。高压与工程题包含 12KB 日志截断加 503 自纠、双纪元重启浸泡、**`256×256` GEMM + Softmax 算子优化（实测 3.32x–4.61x 加速，误差 `<= 2.22e-15`）**和**从零实现并发 DAG 调度器加 Steering 强插优先级需求（7/7 -> 8/8 独立测试验真）** |
 
 ## 五、文档索引
